@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% block titulo %}Navegadores{% endblock %}
+{% block conteudo %}
+<div>
+  <h1>Navegadores</h1>
+  <p class="muted">Todos os aparelhos (ESP32 + ePaper). Bateria e último contato chegam pelo tópico <code>museu/{id}/status</code>.</p>
+</div>
+
+<section>
+  <h2>Cadastrar navegador</h2>
+  <form method="post" action="{{ url_for('cadastrar_navegador') }}">
+    <div class="row">
+      <label for="id">Identificador<input id="id" name="id" class="mono" placeholder="NAV-06" required autocomplete="off"></label>
+      <label for="mac">MAC do ESP32 (opcional)<input id="mac" name="mac" class="mono" placeholder="24:6F:28:A1:00:06" autocomplete="off"></label>
+    </div>
+    <div class="actions"><button type="submit">Cadastrar</button></div>
+  </form>
+</section>
+
+<section>
+  <h2>Todos os navegadores <span class="muted">({{ navegadores | length }})</span></h2>
+  <div class="scroll"><table>
+    <thead><tr><th>ID</th><th>MAC</th><th>Situação</th><th>Bateria</th><th>Último contato</th><th>Com</th><th class="r"></th></tr></thead>
+    <tbody>
+    {% for d in navegadores %}
+      <tr><td class="mono">{{ d.id }}</td><td class="mono muted">{{ d.mac or '—' }}</td>
+        <td class="{{ d.classe }}">{{ d.situacao }}</td>
+        <td class="{{ d.bateria | cor_bateria }}">{{ '—' if d.bateria is none else d.bateria ~ '%' }}</td>
+        <td>{{ d.ultimo_contato | ha_quanto }}</td><td>{{ d.com or '—' }}</td>
+        <td class="r">
+        {% if d.com %}<span class="muted">em uso</span>
+        {% else %}
+          <form class="inline" method="post" action="{{ url_for('alternar_manutencao', identificador=d.id) }}"><button type="submit" class="link">{{ 'Manutenção' if d.ativo else 'Reativar' }}</button></form>
+          ·
+          {% with acao=url_for('remover_navegador', identificador=d.id) %}{% include '_remover.html' %}{% endwith %}
+        {% endif %}
+        </td></tr>
+    {% else %}
+      <tr><td colspan="7" class="empty">Nenhum navegador cadastrado.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

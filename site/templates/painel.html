@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block titulo %}Painel{% endblock %}
+{% block conteudo %}
+<div>
+  <h1>Painel</h1>
+  <p class="muted">Onde estão os visitantes e como está a bateria dos navegadores. Atualize a página para ver dados novos.</p>
+</div>
+
+<div class="painel">
+  <section>
+    <h2>Localização</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Visitante</th><th>Setor</th><th class="r">Visto</th></tr></thead>
+      <tbody>
+      {% for l in localizacao %}
+        <tr><td>{{ l.nome }} <span class="muted mono">{{ l.dispositivo_id }}</span></td>
+          <td>{% if l.setor %}{{ l.setor }}{% else %}<span class="muted">sem sinal</span>{% endif %}</td>
+          <td class="r muted">{{ l.registrado_em | ha_quanto }}</td></tr>
+      {% else %}
+        <tr><td colspan="3" class="empty">Ninguém com navegador agora.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Bateria</h2>
+    <div class="bats">
+    {% for d in baterias %}
+      <div class="bat {{ 'sem' if not d.ativo or d.bateria is none else (d.bateria | cor_bateria) }}" title="{{ d.id }}{{ '' if d.ativo else ' em manutenção' }}">
+        <span class="tubo"><i style="height: {{ d.bateria or 0 }}%"></i></span>
+        <b>{{ '—' if d.bateria is none else d.bateria ~ '%' }}</b>
+        <span class="mono">{{ d.id }}</span>
+      </div>
+    {% else %}
+      <p class="muted">Nenhum navegador cadastrado.</p>
+    {% endfor %}
+    </div>
+  </section>
+</div>
+
+<section>
+  <h2>Cadastros</h2>
+  <ul class="pages">
+    <li><a href="{{ url_for('recepcao') }}">Recepção</a><span class="muted">{{ contagem.em_visita }} em visita</span></li>
+    <li><a href="{{ url_for('navegadores') }}">Navegadores</a><span class="muted">{{ contagem.navegadores }} cadastrados</span></li>
+    <li><a href="{{ url_for('eventos') }}">Eventos</a><span class="muted">{{ contagem.eventos }} próximos</span></li>
+    <li><a href="{{ url_for('setores') }}">Setores e beacons</a><span class="muted">{{ contagem.setores }} setores, {{ contagem.beacons }} beacons</span></li>
+  </ul>
+</section>
+{% endblock %}

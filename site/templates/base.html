@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}{% endblock %} · Navegador do Museu</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header id="top">
+  <p class="brand">Navegador do Museu · Grupo B4</p>
+  <nav aria-label="Páginas">
+    {% for rota, nome in [('painel', 'Início'), ('recepcao', 'Recepção'), ('navegadores', 'Navegadores'), ('eventos', 'Eventos'), ('setores', 'Setores e beacons'), ('obras', 'Obras')] %}
+    <a href="{{ url_for(rota) }}"{% if pagina == rota %} aria-current="page"{% endif %}>{{ nome }}</a>
+    {% endfor %}
+  </nav>
+</header>
+<main>
+  {% with mensagens = get_flashed_messages(with_categories=true) %}
+  {% if mensagens %}
+  <div class="avisos" role="status">
+    {% for tipo, texto in mensagens %}<div class="aviso msg {{ tipo }}">{{ texto }}</div>{% endfor %}
+  </div>
+  {% endif %}
+  {% endwith %}
+  {% block conteudo %}{% endblock %}
+</main>
+</body>
+</html>
