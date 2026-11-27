@@ -1,0 +1,1250 @@
+[
+  {
+    "id": "cfg_broker",
+    "type": "mqtt-broker",
+    "name": "MQTT Aula (museu B4)",
+    "broker": "mqtt.janks.dev.br",
+    "port": "8883",
+    "tls": "",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": true,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "cfg_pg",
+    "type": "postgreSQLConfig",
+    "name": "PostgreSQL museu",
+    "host": "postgresql.janks.dev.br",
+    "hostFieldType": "str",
+    "port": "5432",
+    "portFieldType": "num",
+    "database": "projeto_b",
+    "databaseFieldType": "str",
+    "ssl": "true",
+    "sslFieldType": "bool",
+    "applicationName": "b4-nodered-museu",
+    "applicationNameType": "str",
+    "max": "10",
+    "maxFieldType": "num",
+    "idle": "1000",
+    "idleFieldType": "num",
+    "connectionTimeout": "10000",
+    "connectionTimeoutFieldType": "num",
+    "userFieldType": "cred",
+    "passwordFieldType": "cred"
+  },
+  {
+    "id": "flow_avisos",
+    "type": "tab",
+    "label": "1 - Avisos",
+    "disabled": false,
+    "info": "Avisos que o Node-RED manda para o ePaper de cada navegador (museu/{id}/aviso).\nEntradas: museu/+/setor (publicado pelo site) e um timer de 1 minuto.\nCada aviso é gravado em museu.avisos; o INSERT só acontece uma vez por visita, então o aviso também só sai uma vez (rode nodered/avisos.sql antes)."
+  },
+  {
+    "id": "a_c1",
+    "type": "comment",
+    "z": "flow_avisos",
+    "name": "1. Visitante entrou num setor: evento e amigo",
+    "info": "O site publica museu/{id}/setor (retida) quando o scan muda o setor.\nDaqui saem duas consultas em paralelo: eventos no setor e amigos do mesmo grupo.",
+    "x": 250,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "a_in_setor",
+    "type": "mqtt in",
+    "z": "flow_avisos",
+    "name": "Navegador mudou de setor",
+    "topic": "museu/+/setor",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "cfg_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "a_fn_prepara"
+      ]
+    ]
+  },
+  {
+    "id": "a_fn_prepara",
+    "type": "function",
+    "z": "flow_avisos",
+    "name": "Prepara consulta do setor",
+    "func": "// tópico: museu/NAV-02/setor   conteúdo: {\"setor_id\": 2, \"setor\": \"Galeria\"}\nconst p = msg.payload;\nif (!p || typeof p !== \"object\" || !p.setor_id) return null; // retida apagada ou inválida\nmsg.dispositivo = msg.topic.split(\"/\")[1];\nmsg.setor = p.setor;\nmsg.queryParameters = { setor_id: p.setor_id, dispositivo: msg.dispositivo };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 100,
+    "wires": [
+      [
+        "a_pg_evento",
+        "a_pg_amigo"
+      ]
+    ]
+  },
+  {
+    "id": "a_pg_evento",
+    "type": "postgresql",
+    "z": "flow_avisos",
+    "name": "Eventos neste setor",
+    "query": "SELECT e.id, e.titulo,\n       to_char(e.inicio AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS hora,\n       now() >= e.inicio AS acontecendo,\n       v.idioma\nFROM museu.eventos e\nJOIN museu.sessoes s ON s.dispositivo_id = $dispositivo AND s.fim IS NULL\nJOIN museu.visitantes v ON v.id = s.visitante_id\nWHERE e.setor_id = $setor_id\n  AND e.inicio + e.duracao_min * interval '1 minute' > now()\n  AND e.inicio <= now() + interval '60 minutes'\nORDER BY e.inicio;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 660,
+    "y": 70,
+    "wires": [
+      [
+        "a_fn_txt_evento"
+      ]
+    ]
+  },
+  {
+    "id": "a_pg_amigo",
+    "type": "postgresql",
+    "z": "flow_avisos",
+    "name": "Amigos no mesmo setor",
+    "query": "SELECT v1.nome AS eu, v1.idioma AS idioma_eu,\n       v2.nome AS amigo, v2.idioma AS idioma_amigo,\n       s2.dispositivo_id AS dispositivo_amigo\nFROM museu.sessoes s1\nJOIN museu.visitantes v1 ON v1.id = s1.visitante_id\nJOIN museu.visitantes v2 ON v2.grupo = v1.grupo AND v2.id <> v1.id\nJOIN museu.sessoes s2 ON s2.visitante_id = v2.id AND s2.fim IS NULL\nJOIN LATERAL (\n    SELECT setor_id FROM museu.posicoes p\n    WHERE p.dispositivo_id = s2.dispositivo_id\n    ORDER BY registrado_em DESC LIMIT 1\n) ultima ON TRUE\nWHERE s1.fim IS NULL\n  AND s1.dispositivo_id = $dispositivo\n  AND ultima.setor_id = $setor_id;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 660,
+    "y": 130,
+    "wires": [
+      [
+        "a_fn_txt_amigo"
+      ]
+    ]
+  },
+  {
+    "id": "a_fn_txt_evento",
+    "type": "function",
+    "z": "flow_avisos",
+    "name": "Texto: evento",
+    "func": "const T = global.get(\"textos\");\nif (!T || !T.pt) { node.error(\"Textos não carregados (faça Deploy completo)\", msg); return null; }\nconst fmt = (s, v) => s.replace(/\\{(\\w+)\\}/g, (m, k) => (v[k] ?? m));\nconst avisos = msg.payload.map(e => {\n    const L = T[e.idioma] || T.pt;\n    return {\n        payload: {\n            dispositivo: msg.dispositivo,\n            tipo: \"evento\",\n            chave: `evento|${e.id}`,\n            texto: fmt(e.acontecendo ? L.evento_agora : L.evento_breve, { titulo: e.titulo, hora: e.hora })\n        }\n    };\n});\nreturn [avisos];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 920,
+    "y": 70,
+    "wires": [
+      [
+        "a_ch_params"
+      ]
+    ]
+  },
+  {
+    "id": "a_fn_txt_amigo",
+    "type": "function",
+    "z": "flow_avisos",
+    "name": "Texto: amigo perto",
+    "func": "const T = global.get(\"textos\");\nif (!T || !T.pt) { node.error(\"Textos não carregados (faça Deploy completo)\", msg); return null; }\nconst fmt = (s, v) => s.replace(/\\{(\\w+)\\}/g, (m, k) => (v[k] ?? m));\n// Avisa os dois lados, cada um no idioma do seu visitante\nconst setor = msg.queryParameters.setor_id;\nconst avisos = [];\nfor (const a of msg.payload) {\n    const Leu = T[a.idioma_eu] || T.pt;\n    const Lamigo = T[a.idioma_amigo] || T.pt;\n    avisos.push({ payload: { dispositivo: msg.dispositivo, tipo: \"amigo\",\n        chave: `amigo|${a.dispositivo_amigo}|${setor}`, texto: fmt(Leu.amigo, { nome: a.amigo }) } });\n    avisos.push({ payload: { dispositivo: a.dispositivo_amigo, tipo: \"amigo\",\n        chave: `amigo|${msg.dispositivo}|${setor}`, texto: fmt(Lamigo.amigo, { nome: a.eu }) } });\n}\nreturn [avisos];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 920,
+    "y": 130,
+    "wires": [
+      [
+        "a_ch_params"
+      ]
+    ]
+  },
+  {
+    "id": "a_c2",
+    "type": "comment",
+    "z": "flow_avisos",
+    "name": "2. A cada minuto: evento termina em até 30 minutos",
+    "info": "Avisa quem está com navegador e NÃO está no setor do evento.",
+    "x": 220,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "a_inj_min",
+    "type": "inject",
+    "z": "flow_avisos",
+    "name": "A cada 1 minuto",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 280,
+    "wires": [
+      [
+        "a_pg_encerra"
+      ]
+    ]
+  },
+  {
+    "id": "a_pg_encerra",
+    "type": "postgresql",
+    "z": "flow_avisos",
+    "name": "Eventos terminando",
+    "query": "SELECT e.id, e.titulo, st.nome AS setor, s.dispositivo_id, v.idioma,\n       ceil(extract(epoch FROM (e.inicio + e.duracao_min * interval '1 minute' - now())) / 60)::int AS minutos\nFROM museu.eventos e\nJOIN museu.setores st ON st.id = e.setor_id\nCROSS JOIN museu.sessoes s\nJOIN museu.visitantes v ON v.id = s.visitante_id\nLEFT JOIN LATERAL (\n    SELECT setor_id FROM museu.posicoes p\n    WHERE p.dispositivo_id = s.dispositivo_id\n    ORDER BY registrado_em DESC LIMIT 1\n) ultima ON TRUE\nWHERE s.fim IS NULL\n  AND now() >= e.inicio\n  AND e.inicio + e.duracao_min * interval '1 minute' BETWEEN now() AND now() + interval '30 minutes'\n  AND ultima.setor_id IS DISTINCT FROM e.setor_id;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 410,
+    "y": 280,
+    "wires": [
+      [
+        "a_fn_txt_encerra"
+      ]
+    ]
+  },
+  {
+    "id": "a_fn_txt_encerra",
+    "type": "function",
+    "z": "flow_avisos",
+    "name": "Texto: encerra",
+    "func": "const T = global.get(\"textos\");\nif (!T || !T.pt) { node.error(\"Textos não carregados (faça Deploy completo)\", msg); return null; }\nconst fmt = (s, v) => s.replace(/\\{(\\w+)\\}/g, (m, k) => (v[k] ?? m));\nconst avisos = msg.payload.map(e => {\n    const L = T[e.idioma] || T.pt;\n    return {\n        payload: {\n            dispositivo: e.dispositivo_id,\n            tipo: \"encerra\",\n            chave: `encerra|${e.id}`,\n            texto: fmt(L.encerra, { titulo: e.titulo, min: e.minutos,\n                unid: e.minutos === 1 ? L.min1 : L.minN, setor: e.setor })\n        }\n    };\n});\nreturn [avisos];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 670,
+    "y": 280,
+    "wires": [
+      [
+        "a_ch_params"
+      ]
+    ]
+  },
+  {
+    "id": "a_c3",
+    "type": "comment",
+    "z": "flow_avisos",
+    "name": "3. Uma vez só por visita, depois publica",
+    "info": "Todos os caminhos (inclusive link in vindos das abas Monitor e Telegram) chegam aqui com payload {dispositivo, tipo, chave, texto}.\nO INSERT ... ON CONFLICT DO NOTHING ... RETURNING só devolve linha se o aviso é novo para a sessão ativa do navegador.",
+    "x": 1350,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "a_link_in",
+    "type": "link in",
+    "z": "flow_avisos",
+    "name": "avisar navegador",
+    "links": [
+      "m_link_out_aviso",
+      "t_link_out_aviso"
+    ],
+    "x": 1130,
+    "y": 230,
+    "wires": [
+      [
+        "a_ch_params"
+      ]
+    ]
+  },
+  {
+    "id": "a_ch_params",
+    "type": "change",
+    "z": "flow_avisos",
+    "name": "payload → queryParameters",
+    "rules": [
+      {
+        "t": "set",
+        "p": "queryParameters",
+        "pt": "msg",
+        "to": "payload",
+        "tot": "msg"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 1250,
+    "y": 150,
+    "wires": [
+      [
+        "a_pg_dedupe"
+      ]
+    ]
+  },
+  {
+    "id": "a_pg_dedupe",
+    "type": "postgresql",
+    "z": "flow_avisos",
+    "name": "Grava aviso (não repete)",
+    "query": "INSERT INTO museu.avisos (sessao_id, dispositivo_id, tipo, chave, texto)\nSELECT s.id, s.dispositivo_id, $tipo, $chave, $texto\nFROM museu.sessoes s\nWHERE s.dispositivo_id = $dispositivo AND s.fim IS NULL\nON CONFLICT (sessao_id, chave) DO NOTHING\nRETURNING dispositivo_id, tipo, texto;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 1500,
+    "y": 150,
+    "wires": [
+      [
+        "a_fn_publica"
+      ]
+    ]
+  },
+  {
+    "id": "a_fn_publica",
+    "type": "function",
+    "z": "flow_avisos",
+    "name": "Só se for novo",
+    "func": "// payload = linhas realmente inseridas em museu.avisos.\n// Vazio = esse aviso já foi enviado nesta visita, ou o navegador não está com ninguém.\nif (!msg.payload || msg.payload.length === 0) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"repetido / sem visitante\" });\n    return null;\n}\nconst a = msg.payload[0];\nmsg.topic = `museu/${a.dispositivo_id}/aviso`;\nmsg.payload = { tipo: a.tipo, texto: a.texto };\nnode.status({ fill: \"green\", shape: \"dot\", text: `${a.dispositivo_id}: ${a.texto}` });\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1760,
+    "y": 150,
+    "wires": [
+      [
+        "a_out_aviso",
+        "a_dbg_aviso"
+      ]
+    ]
+  },
+  {
+    "id": "a_out_aviso",
+    "type": "mqtt out",
+    "z": "flow_avisos",
+    "name": "Envia aviso ao navegador",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "cfg_broker",
+    "x": 2010,
+    "y": 120,
+    "wires": []
+  },
+  {
+    "id": "a_dbg_aviso",
+    "type": "debug",
+    "z": "flow_avisos",
+    "name": "Avisos enviados",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload.texto",
+    "statusType": "msg",
+    "x": 2010,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "a_c4",
+    "type": "comment",
+    "z": "flow_avisos",
+    "name": "4. Textos nos 3 idiomas (roda no Deploy)",
+    "info": "Guarda global.textos. As abas Monitor e Telegram usam o mesmo dicionário.",
+    "x": 220,
+    "y": 400,
+    "wires": []
+  },
+  {
+    "id": "a_fn_init",
+    "type": "function",
+    "z": "flow_avisos",
+    "name": "Textos pt / en / es",
+    "func": "return null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "// Textos dos avisos nos 3 idiomas do cadastro (visitantes.idioma).\n// O ePaper só mostra o texto pronto: quem traduz é o Node-RED.\nconst T = {\n    pt: {\n        evento_agora: \"{titulo} está acontecendo aqui!\",\n        evento_breve: \"{titulo} começa às {hora} neste setor.\",\n        amigo: \"O dispositivo de {nome} está perto de você!\",\n        encerra: \"{titulo} encerra em {min} {unid}, visite enquanto há tempo! ({setor})\",\n        bateria: \"Bateria em {pct}%. Devolva o navegador na recepção.\",\n        ajuda: \"Pedido enviado. A equipe está a caminho.\",\n        min1: \"minuto\", minN: \"minutos\"\n    },\n    en: {\n        evento_agora: \"{titulo} is happening right here!\",\n        evento_breve: \"{titulo} starts at {hora} in this area.\",\n        amigo: \"{nome}'s device is near you!\",\n        encerra: \"{titulo} ends in {min} {unid}, visit while there is time! ({setor})\",\n        bateria: \"Battery at {pct}%. Please return the device at reception.\",\n        ajuda: \"Request sent. Staff is on the way.\",\n        min1: \"minute\", minN: \"minutes\"\n    },\n    es: {\n        evento_agora: \"¡{titulo} está ocurriendo aquí!\",\n        evento_breve: \"{titulo} empieza a las {hora} en este sector.\",\n        amigo: \"¡El dispositivo de {nome} está cerca de ti!\",\n        encerra: \"{titulo} termina en {min} {unid}, ¡visítalo mientras haya tiempo! ({setor})\",\n        bateria: \"Batería al {pct}%. Devuelve el navegador en recepción.\",\n        ajuda: \"Solicitud enviada. El personal va en camino.\",\n        min1: \"minuto\", minN: \"minutos\"\n    }\n};\nglobal.set(\"textos\", T);\nnode.status({ fill: \"green\", shape: \"dot\", text: \"pt / en / es\" });",
+    "finalize": "",
+    "libs": [],
+    "x": 150,
+    "y": 450,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "flow_monitor",
+    "type": "tab",
+    "label": "2 - Monitor",
+    "disabled": false,
+    "info": "Saúde dos navegadores: bateria baixa, queda do MQTT (Last Will), pedido de ajuda e falta de sinal. Alertas para a equipe saem pelo link 'equipe' (aba Telegram, opcional) e sempre aparecem no debug. Quando o navegador está com visitante, ele também recebe um aviso no ePaper."
+  },
+  {
+    "id": "m_c1",
+    "type": "comment",
+    "z": "flow_monitor",
+    "name": "1. Bateria baixa (< 30%)",
+    "info": "Escuta museu/+/status. Avisa uma vez ao cair abaixo de 30% e só rearma depois de 40%.",
+    "x": 230,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "m_in_status",
+    "type": "mqtt in",
+    "z": "flow_monitor",
+    "name": "Status do navegador",
+    "topic": "museu/+/status",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "cfg_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "m_fn_bateria"
+      ]
+    ]
+  },
+  {
+    "id": "m_fn_bateria",
+    "type": "function",
+    "z": "flow_monitor",
+    "name": "Bateria baixa? (histerese)",
+    "func": "// museu/NAV-03/status   {\"bateria\": 12}\nconst p = msg.payload;\nconst id = msg.topic.split(\"/\")[1];\nconst pct = Number(p && typeof p === \"object\" ? p.bateria : NaN);\nif (!Number.isFinite(pct)) return null;\nconst LIMITE = 30;  // mesmo BATERIA_BAIXA do app.py\nconst REARMA = 40;  // só avisa de novo depois de carregar acima disso (histerese)\nconst baixa = flow.get(\"bateriaBaixa\") || {};\nif (pct < LIMITE && !baixa[id]) {\n    baixa[id] = true;\n    flow.set(\"bateriaBaixa\", baixa);\n    msg.evento = \"bateria\";\n    msg.pct = pct;\n    msg.queryParameters = { dispositivo: id };\n    return msg;\n}\nif (pct >= REARMA && baixa[id]) {\n    delete baixa[id];\n    flow.set(\"bateriaBaixa\", baixa);\n}\nreturn null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 100,
+    "wires": [
+      [
+        "m_pg_quem"
+      ]
+    ]
+  },
+  {
+    "id": "m_c2",
+    "type": "comment",
+    "z": "flow_monitor",
+    "name": "2. Navegador caiu (Last Will do ESP32)",
+    "info": "O ESP32 registra mqtt.setWill(\"museu/NAV-01/desconectado\", \"NAV-01\") ANTES de conectar. O broker publica quando o ESP some. A mensagem NÃO é retida.",
+    "x": 250,
+    "y": 170,
+    "wires": []
+  },
+  {
+    "id": "m_in_desc",
+    "type": "mqtt in",
+    "z": "flow_monitor",
+    "name": "Navegador desconectou",
+    "topic": "museu/+/desconectado",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "cfg_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 230,
+    "wires": [
+      [
+        "m_fn_desc"
+      ]
+    ]
+  },
+  {
+    "id": "m_fn_desc",
+    "type": "function",
+    "z": "flow_monitor",
+    "name": "Evita oscilação (2 min)",
+    "func": "// museu/NAV-02/desconectado  (Last Will do ESP32, não retida)\nconst id = msg.topic.split(\"/\")[1];\nconst quando = flow.get(\"desconectadoEm\") || {};\nconst agora = Date.now();\nif (quando[id] && agora - quando[id] < 120000) return null; // oscilando: não repete em 2 min\nquando[id] = agora;\nflow.set(\"desconectadoEm\", quando);\nmsg.evento = \"desconectado\";\nmsg.queryParameters = { dispositivo: id };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 230,
+    "wires": [
+      [
+        "m_pg_quem"
+      ]
+    ]
+  },
+  {
+    "id": "m_c3",
+    "type": "comment",
+    "z": "flow_monitor",
+    "name": "3. Pedido de ajuda (botão do navegador)",
+    "info": "Opcional: o firmware publica museu/NAV-01/ajuda ao segurar o botão do meio (pino 5).",
+    "x": 220,
+    "y": 310,
+    "wires": []
+  },
+  {
+    "id": "m_in_ajuda",
+    "type": "mqtt in",
+    "z": "flow_monitor",
+    "name": "Visitante pediu ajuda",
+    "topic": "museu/+/ajuda",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "cfg_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 370,
+    "wires": [
+      [
+        "m_fn_ajuda"
+      ]
+    ]
+  },
+  {
+    "id": "m_fn_ajuda",
+    "type": "function",
+    "z": "flow_monitor",
+    "name": "Evita repetição (30 s)",
+    "func": "// museu/NAV-02/ajuda  (botão do navegador)\nconst id = msg.topic.split(\"/\")[1];\nconst quando = flow.get(\"ajudaEm\") || {};\nconst agora = Date.now();\nif (quando[id] && agora - quando[id] < 30000) return null; // apertou várias vezes\nquando[id] = agora;\nflow.set(\"ajudaEm\", quando);\nmsg.evento = \"ajuda\";\nmsg.queryParameters = { dispositivo: id };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 370,
+    "wires": [
+      [
+        "m_pg_quem"
+      ]
+    ]
+  },
+  {
+    "id": "m_pg_quem",
+    "type": "postgresql",
+    "z": "flow_monitor",
+    "name": "Quem está com o navegador",
+    "query": "SELECT d.id AS dispositivo, d.bateria, v.nome, v.idioma, st.nome AS setor\nFROM museu.dispositivos d\nLEFT JOIN museu.sessoes s ON s.dispositivo_id = d.id AND s.fim IS NULL\nLEFT JOIN museu.visitantes v ON v.id = s.visitante_id\nLEFT JOIN LATERAL (\n    SELECT setor_id FROM museu.posicoes p\n    WHERE p.dispositivo_id = d.id\n    ORDER BY registrado_em DESC LIMIT 1\n) u ON TRUE\nLEFT JOIN museu.setores st ON st.id = u.setor_id\nWHERE d.id = $dispositivo;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 690,
+    "y": 230,
+    "wires": [
+      [
+        "m_fn_alertas"
+      ]
+    ]
+  },
+  {
+    "id": "m_fn_alertas",
+    "type": "function",
+    "z": "flow_monitor",
+    "name": "Monta alerta e aviso",
+    "func": "const T = global.get(\"textos\");\nif (!T || !T.pt) { node.error(\"Textos não carregados (faça Deploy completo)\", msg); return null; }\nconst fmt = (s, v) => s.replace(/\\{(\\w+)\\}/g, (m, k) => (v[k] ?? m));\n// msg.evento: \"bateria\" | \"desconectado\" | \"ajuda\"; payload = linha de \"quem está com o navegador\"\nconst id = msg.queryParameters.dispositivo;\nconst q = (msg.payload && msg.payload[0]) || null;\nif (!q) { node.warn(`${id} não está cadastrado em museu.dispositivos`); return null; }\nconst com = q.nome ? `com ${q.nome}` : \"sem visitante\";\nconst onde = q.setor ? `, setor ${q.setor}` : \"\";\nconst L = T[q.idioma] || T.pt;\nlet equipe;\nlet aviso = null;\nswitch (msg.evento) {\n    case \"bateria\":\n        equipe = `Bateria baixa: ${id} está com ${msg.pct}% (${com}${onde}). Trocar assim que possível.`;\n        if (q.nome) aviso = { dispositivo: id, tipo: \"bateria\", chave: \"bateria|baixa\",\n            texto: fmt(L.bateria, { pct: msg.pct }) };\n        break;\n    case \"desconectado\":\n        if (!q.nome) { node.status({ text: `${id} caiu (sem visitante)` }); return null; }\n        equipe = `${id} desconectou do MQTT (${com}${onde}).`;\n        break;\n    case \"ajuda\":\n        equipe = `PEDIDO DE AJUDA: ${id} (${com}${onde}).`;\n        if (q.nome) aviso = { dispositivo: id, tipo: \"ajuda\",\n            chave: \"ajuda|\" + Math.floor(Date.now() / 300000), texto: L.ajuda };\n        break;\n    default:\n        return null;\n}\nreturn [{ payload: equipe }, aviso ? { payload: aviso } : null];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 940,
+    "y": 230,
+    "wires": [
+      [
+        "m_link_out_equipe",
+        "m_dbg_equipe"
+      ],
+      [
+        "m_link_out_aviso"
+      ]
+    ]
+  },
+  {
+    "id": "m_link_out_equipe",
+    "type": "link out",
+    "z": "flow_monitor",
+    "name": "→ equipe (Telegram)",
+    "mode": "link",
+    "links": [
+      "t_link_in_equipe"
+    ],
+    "x": 1200,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "m_dbg_equipe",
+    "type": "debug",
+    "z": "flow_monitor",
+    "name": "Alerta para a equipe",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "x": 1200,
+    "y": 250,
+    "wires": []
+  },
+  {
+    "id": "m_link_out_aviso",
+    "type": "link out",
+    "z": "flow_monitor",
+    "name": "→ avisar navegador",
+    "mode": "link",
+    "links": [
+      "a_link_in"
+    ],
+    "x": 1200,
+    "y": 320,
+    "wires": []
+  },
+  {
+    "id": "m_c4",
+    "type": "comment",
+    "z": "flow_monitor",
+    "name": "4. Sem sinal há mais de 3 minutos (heartbeat)",
+    "info": "Complementa o Last Will: pega o navegador que travou sem desconectar. Exige que o ESP publique museu/{id}/status a cada ~60 s. Só olha navegadores emprestados.",
+    "x": 250,
+    "y": 460,
+    "wires": []
+  },
+  {
+    "id": "m_inj_min",
+    "type": "inject",
+    "z": "flow_monitor",
+    "name": "A cada 1 minuto",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 520,
+    "wires": [
+      [
+        "m_pg_semcontato"
+      ]
+    ]
+  },
+  {
+    "id": "m_pg_semcontato",
+    "type": "postgresql",
+    "z": "flow_monitor",
+    "name": "Emprestados sem sinal",
+    "query": "SELECT d.id AS dispositivo, v.nome,\n       (extract(epoch FROM (now() - d.ultimo_contato)) / 60)::int AS minutos\nFROM museu.dispositivos d\nJOIN museu.sessoes s ON s.dispositivo_id = d.id AND s.fim IS NULL\nJOIN museu.visitantes v ON v.id = s.visitante_id\nWHERE d.ativo\n  AND d.ultimo_contato < now() - interval '3 minutes'\nORDER BY d.id;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 410,
+    "y": 520,
+    "wires": [
+      [
+        "m_fn_semcontato"
+      ]
+    ]
+  },
+  {
+    "id": "m_fn_semcontato",
+    "type": "function",
+    "z": "flow_monitor",
+    "name": "Avisa uma vez por queda",
+    "func": "// linhas = navegadores EMPRESTADOS sem nenhum sinal (status ou scan) há mais de 3 minutos\nconst tempo = m => m >= 2880 ? `${Math.floor(m / 1440)} dias` : m >= 120 ? `${Math.floor(m / 60)} h` : `${m} min`;\nconst agora = msg.payload || [];\nconst jaAvisados = flow.get(\"semContato\") || {};\nconst novos = {};\nconst saida = [];\nfor (const r of agora) {\n    novos[r.dispositivo] = true;\n    if (!jaAvisados[r.dispositivo]) {\n        saida.push({ payload: `${r.dispositivo} sem sinal há ${tempo(r.minutos)} (com ${r.nome}). `\n            + \"Procure o visitante ou confira a bateria.\" });\n    }\n}\nflow.set(\"semContato\", novos); // quem voltou a falar sai da lista e pode ser avisado de novo\nnode.status({ text: agora.length ? `${agora.length} sem sinal` : \"todos com sinal\" });\nreturn [saida];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 680,
+    "y": 520,
+    "wires": [
+      [
+        "m_link_out_equipe",
+        "m_dbg_equipe"
+      ]
+    ]
+  },
+  {
+    "id": "flow_simulador",
+    "type": "tab",
+    "label": "5 - Simulador",
+    "disabled": false,
+    "info": "Botões de inject para testar sem ESP32. Roteiro (dados do exemplos.sql: Ana=NAV-02, Bruno=NAV-01, Tom=NAV-03; Ana e Bruno são do mesmo grupo):\n1) 'Cria evento TESTE': evento na Galeria que começou há 5 min e dura 30.\n2) 'Site: Ana na Galeria' → aviso 'evento' no NAV-02.\n3) 'Site: Bruno na Galeria' → aviso 'amigo' nos dois navegadores.\n4) Espere 1 min: Tom (Sala de Ciências) e Bruno recebem 'encerra'.\n5) 'ESP: NAV-03 bateria 12%' → alerta de bateria. Clique de novo: não repete.\n6) 'ESP: NAV-02 desconecta' → alerta de queda. 'ESP: NAV-02 pede ajuda' → alerta de ajuda.\nPara repetir: 'Apaga avisos de hoje' e 'Remove eventos TESTE'.\nOs injects 'Site' testam só o Node-RED; os de 'ESP' scan/status precisam do site Python rodando."
+  },
+  {
+    "id": "s_c0",
+    "type": "comment",
+    "z": "flow_simulador",
+    "name": "Simulador (clique no botão de cada inject)",
+    "info": "Roteiro (dados do exemplos.sql: Ana=NAV-02, Bruno=NAV-01, Tom=NAV-03; Ana e Bruno são do mesmo grupo):\n1) 'Cria evento TESTE': evento na Galeria que começou há 5 min e dura 30.\n2) 'Site: Ana na Galeria' → aviso 'evento' no NAV-02.\n3) 'Site: Bruno na Galeria' → aviso 'amigo' nos dois navegadores.\n4) Espere 1 min: Tom (Sala de Ciências) e Bruno recebem 'encerra'.\n5) 'ESP: NAV-03 bateria 12%' → alerta de bateria. Clique de novo: não repete.\n6) 'ESP: NAV-02 desconecta' → alerta de queda. 'ESP: NAV-02 pede ajuda' → alerta de ajuda.\nPara repetir: 'Apaga avisos de hoje' e 'Remove eventos TESTE'.\nOs injects 'Site' testam só o Node-RED; os de 'ESP' scan/status precisam do site Python rodando.",
+    "x": 260,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "s_inj_0",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "Site: Ana (NAV-02) entra na Galeria",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-02/setor",
+    "payload": "{\"setor_id\": 2, \"setor\": \"Galeria de Arte Moderna\"}",
+    "payloadType": "json",
+    "x": 270,
+    "y": 100,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_1",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "Site: Bruno (NAV-01) entra na Galeria",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-01/setor",
+    "payload": "{\"setor_id\": 2, \"setor\": \"Galeria de Arte Moderna\"}",
+    "payloadType": "json",
+    "x": 270,
+    "y": 140,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_2",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "Site: Tom (NAV-03) entra na Sala de Ciências",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-03/setor",
+    "payload": "{\"setor_id\": 3, \"setor\": \"Sala de Ciências\"}",
+    "payloadType": "json",
+    "x": 270,
+    "y": 180,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_3",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "ESP: NAV-01 vê o beacon da Galeria (scan)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-01/scan",
+    "payload": "{\"beacons\": [{\"id\": \"fda50693-a4e2-4fb1-afcf-c6eb07647825\", \"rssi\": -61}]}",
+    "payloadType": "json",
+    "x": 270,
+    "y": 220,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_4",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "ESP: NAV-03 bateria 12%",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-03/status",
+    "payload": "{\"bateria\": 12}",
+    "payloadType": "json",
+    "x": 270,
+    "y": 260,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_5",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "ESP: NAV-03 bateria 55%",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-03/status",
+    "payload": "{\"bateria\": 55}",
+    "payloadType": "json",
+    "x": 270,
+    "y": 300,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_6",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "ESP: NAV-02 desconecta (Last Will)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-02/desconectado",
+    "payload": "NAV-02",
+    "payloadType": "str",
+    "x": 270,
+    "y": 340,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_7",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "ESP: NAV-02 pede ajuda",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-02/ajuda",
+    "payload": "{\"setor_id\": 2}",
+    "payloadType": "json",
+    "x": 270,
+    "y": 380,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_8",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "Site: NAV-01 devolvido",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "museu/NAV-01/fim",
+    "payload": "{\"motivo\": \"devolvido\"}",
+    "payloadType": "json",
+    "x": 270,
+    "y": 420,
+    "wires": [
+      [
+        "s_out"
+      ]
+    ]
+  },
+  {
+    "id": "s_out",
+    "type": "mqtt out",
+    "z": "flow_simulador",
+    "name": "Publica simulação",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "cfg_broker",
+    "x": 760,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "s_c1",
+    "type": "comment",
+    "z": "flow_simulador",
+    "name": "Dados de teste no banco (museu.eventos / museu.avisos)",
+    "info": "Escrevem no banco da aula. Os eventos de teste têm título começando com [TESTE].",
+    "x": 220,
+    "y": 480,
+    "wires": []
+  },
+  {
+    "id": "s_inj_cria",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "Cria evento TESTE (Galeria, agora)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "",
+    "payloadType": "str",
+    "x": 270,
+    "y": 530,
+    "wires": [
+      [
+        "s_pg_cria"
+      ]
+    ]
+  },
+  {
+    "id": "s_pg_cria",
+    "type": "postgresql",
+    "z": "flow_simulador",
+    "name": "Insere evento",
+    "query": "INSERT INTO museu.eventos (titulo, setor_id, inicio, duracao_min)\nVALUES ('[TESTE] Visita guiada agora', 2, now() - interval '5 minutes', 30)\nRETURNING id, titulo, inicio;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 560,
+    "y": 530,
+    "wires": [
+      [
+        "s_dbg_pg"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_remove",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "Remove eventos TESTE",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "",
+    "payloadType": "str",
+    "x": 270,
+    "y": 570,
+    "wires": [
+      [
+        "s_pg_remove"
+      ]
+    ]
+  },
+  {
+    "id": "s_pg_remove",
+    "type": "postgresql",
+    "z": "flow_simulador",
+    "name": "Apaga eventos de teste",
+    "query": "DELETE FROM museu.eventos WHERE titulo LIKE '[TESTE]%' RETURNING id, titulo;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 560,
+    "y": 570,
+    "wires": [
+      [
+        "s_dbg_pg"
+      ]
+    ]
+  },
+  {
+    "id": "s_inj_limpa",
+    "type": "inject",
+    "z": "flow_simulador",
+    "name": "Apaga avisos de hoje (repetir o teste)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "",
+    "payloadType": "str",
+    "x": 270,
+    "y": 610,
+    "wires": [
+      [
+        "s_pg_limpa"
+      ]
+    ]
+  },
+  {
+    "id": "s_pg_limpa",
+    "type": "postgresql",
+    "z": "flow_simulador",
+    "name": "Apaga avisos de hoje",
+    "query": "DELETE FROM museu.avisos\nWHERE enviado_em >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'\nRETURNING id, dispositivo_id, tipo;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 560,
+    "y": 610,
+    "wires": [
+      [
+        "s_dbg_pg"
+      ]
+    ]
+  },
+  {
+    "id": "s_dbg_pg",
+    "type": "debug",
+    "z": "flow_simulador",
+    "name": "Resultado no banco",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "x": 840,
+    "y": 570,
+    "wires": []
+  },
+  {
+    "id": "s_in_all",
+    "type": "mqtt in",
+    "z": "flow_simulador",
+    "name": "Tudo do museu",
+    "topic": "museu/#",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "cfg_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 130,
+    "y": 690,
+    "wires": [
+      [
+        "s_dbg_all"
+      ]
+    ]
+  },
+  {
+    "id": "s_dbg_all",
+    "type": "debug",
+    "z": "flow_simulador",
+    "name": "Monitor MQTT (ligue se precisar)",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload.texto",
+    "statusType": "msg",
+    "x": 400,
+    "y": 690,
+    "wires": []
+  }
+]

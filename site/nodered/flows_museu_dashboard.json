@@ -1,0 +1,733 @@
+[
+  {
+    "id": "cfg_ui_base",
+    "type": "ui-base",
+    "name": "Painel do Museu",
+    "path": "/museu",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+      "ui-notification",
+      "ui-control"
+    ],
+    "showPathInSidebar": false,
+    "navigationStyle": "default",
+    "titleBarStyle": "default"
+  },
+  {
+    "id": "cfg_ui_theme",
+    "type": "ui-theme",
+    "name": "Tema museu",
+    "colors": {
+      "surface": "#ffffff",
+      "primary": "#0094CE",
+      "bgPage": "#eeeeee",
+      "groupBg": "#ffffff",
+      "groupOutline": "#cccccc"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "4px",
+      "widgetGap": "12px"
+    }
+  },
+  {
+    "id": "cfg_ui_page",
+    "type": "ui-page",
+    "name": "Navegadores do Museu",
+    "ui": "cfg_ui_base",
+    "path": "/painel",
+    "icon": "home",
+    "layout": "grid",
+    "theme": "cfg_ui_theme",
+    "order": 1,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "grp_kpi",
+    "type": "ui-group",
+    "name": "Agora",
+    "page": "cfg_ui_page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "grp_setores",
+    "type": "ui-group",
+    "name": "Setores",
+    "page": "cfg_ui_page",
+    "width": "6",
+    "height": "1",
+    "order": 2,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "grp_navegadores",
+    "type": "ui-group",
+    "name": "Navegadores",
+    "page": "cfg_ui_page",
+    "width": "6",
+    "height": "1",
+    "order": 3,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "grp_bateria",
+    "type": "ui-group",
+    "name": "Bateria",
+    "page": "cfg_ui_page",
+    "width": "6",
+    "height": "1",
+    "order": 4,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "grp_agenda",
+    "type": "ui-group",
+    "name": "Agenda",
+    "page": "cfg_ui_page",
+    "width": "6",
+    "height": "1",
+    "order": 5,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "grp_avisos",
+    "type": "ui-group",
+    "name": "Avisos recentes",
+    "page": "cfg_ui_page",
+    "width": "12",
+    "height": "1",
+    "order": 6,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "flow_dashboard",
+    "type": "tab",
+    "label": "3 - Dashboard",
+    "disabled": false,
+    "info": "Painel (Dashboard 2.0) em http://localhost:1880/museu/painel. Consulta o banco a cada 10 s (padrão da Prática 04-C: inject → postgresql → ui-chart/ui-table) e mostra a bateria ao vivo a partir de museu/+/status (padrão do Projeto 03: mqtt in → change → ui-chart). Importe depois do núcleo; precisa de @flowfuse/node-red-dashboard."
+  },
+  {
+    "id": "d_c1",
+    "type": "comment",
+    "z": "flow_dashboard",
+    "name": "1. Consultas a cada 10 s",
+    "info": "Um inject dispara as 6 consultas em paralelo. A tabela museu.avisos precisa existir (nodered/avisos.sql).",
+    "x": 260,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "d_inj",
+    "type": "inject",
+    "z": "flow_dashboard",
+    "name": "A cada 10 s",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "d_pg_kpi",
+        "d_pg_setor",
+        "d_pg_tempo",
+        "d_pg_nav",
+        "d_pg_agenda",
+        "d_pg_avisos"
+      ]
+    ]
+  },
+  {
+    "id": "d_pg_kpi",
+    "type": "postgresql",
+    "z": "flow_dashboard",
+    "name": "Contadores",
+    "query": "SELECT\n  (SELECT count(*) FROM museu.sessoes WHERE fim IS NULL)::int AS em_visita,\n  (SELECT count(*) FROM museu.dispositivos d\n    WHERE d.ativo AND (d.bateria IS NULL OR d.bateria >= 30)\n      AND NOT EXISTS (SELECT 1 FROM museu.sessoes s WHERE s.dispositivo_id = d.id AND s.fim IS NULL))::int AS livres,\n  (SELECT count(*) FROM museu.eventos\n    WHERE now() BETWEEN inicio AND inicio + duracao_min * interval '1 minute')::int AS eventos_agora,\n  (SELECT count(*) FROM museu.avisos WHERE enviado_em >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')::int AS avisos_hoje;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 420,
+    "y": 60,
+    "wires": [
+      [
+        "d_fn_kpi"
+      ]
+    ]
+  },
+  {
+    "id": "d_fn_kpi",
+    "type": "function",
+    "z": "flow_dashboard",
+    "name": "Um valor por widget",
+    "func": "const r = (msg.payload || [])[0] || {};\nconst v = x => ({ payload: String(x ?? \"—\") });\nreturn [v(r.em_visita), v(r.livres), v(r.eventos_agora), v(r.avisos_hoje)];",
+    "outputs": 4,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 650,
+    "y": 60,
+    "wires": [
+      [
+        "d_ui_k1"
+      ],
+      [
+        "d_ui_k2"
+      ],
+      [
+        "d_ui_k3"
+      ],
+      [
+        "d_ui_k4"
+      ]
+    ]
+  },
+  {
+    "id": "d_ui_k1",
+    "type": "ui-text",
+    "z": "flow_dashboard",
+    "group": "grp_kpi",
+    "order": 1,
+    "width": 3,
+    "height": 1,
+    "name": "Em visita agora",
+    "label": "Em visita agora",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "x": 900,
+    "y": 20,
+    "wires": []
+  },
+  {
+    "id": "d_ui_k2",
+    "type": "ui-text",
+    "z": "flow_dashboard",
+    "group": "grp_kpi",
+    "order": 2,
+    "width": 3,
+    "height": 1,
+    "name": "Navegadores livres",
+    "label": "Navegadores livres",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "x": 900,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "d_ui_k3",
+    "type": "ui-text",
+    "z": "flow_dashboard",
+    "group": "grp_kpi",
+    "order": 3,
+    "width": 3,
+    "height": 1,
+    "name": "Eventos acontecendo",
+    "label": "Eventos acontecendo",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "x": 900,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "d_ui_k4",
+    "type": "ui-text",
+    "z": "flow_dashboard",
+    "group": "grp_kpi",
+    "order": 4,
+    "width": 3,
+    "height": 1,
+    "name": "Avisos enviados hoje",
+    "label": "Avisos enviados hoje",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "x": 900,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "d_pg_setor",
+    "type": "postgresql",
+    "z": "flow_dashboard",
+    "name": "Visitantes por setor (agora)",
+    "query": "SELECT st.nome AS setor, count(*)::int AS visitantes\nFROM museu.sessoes s\nJOIN LATERAL (\n    SELECT setor_id FROM museu.posicoes p\n    WHERE p.dispositivo_id = s.dispositivo_id\n    ORDER BY registrado_em DESC LIMIT 1\n) u ON TRUE\nJOIN museu.setores st ON st.id = u.setor_id\nWHERE s.fim IS NULL\nGROUP BY st.nome\nORDER BY visitantes DESC, st.nome;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 420,
+    "y": 220,
+    "wires": [
+      [
+        "d_ui_setor"
+      ]
+    ]
+  },
+  {
+    "id": "d_ui_setor",
+    "type": "ui-chart",
+    "z": "flow_dashboard",
+    "group": "grp_setores",
+    "name": "setores agora",
+    "label": "Visitantes por setor agora",
+    "order": 1,
+    "chartType": "bar",
+    "category": "Visitantes",
+    "categoryType": "str",
+    "xAxisLabel": "",
+    "xAxisProperty": "setor",
+    "xAxisPropertyType": "key",
+    "xAxisType": "category",
+    "xAxisFormat": "",
+    "xAxisFormatType": "auto",
+    "xmin": "",
+    "xmax": "",
+    "yAxisLabel": "",
+    "yAxisProperty": "visitantes",
+    "yAxisPropertyType": "key",
+    "ymin": "0",
+    "ymax": "",
+    "bins": 10,
+    "action": "replace",
+    "stackSeries": false,
+    "pointShape": "circle",
+    "pointRadius": 4,
+    "showLegend": false,
+    "removeOlder": 1,
+    "removeOlderUnit": "3600",
+    "removeOlderPoints": "",
+    "interpolation": "linear",
+    "colors": [
+      "#0095ff",
+      "#ff7f0e",
+      "#2ca02c",
+      "#a347e1",
+      "#d62728",
+      "#ff9896",
+      "#9467bd",
+      "#c5b0d5"
+    ],
+    "textColor": [
+      "#666666"
+    ],
+    "textColorDefault": true,
+    "gridColor": [
+      "#e5e5e5"
+    ],
+    "gridColorDefault": true,
+    "width": 6,
+    "height": 6,
+    "className": "",
+    "x": 700,
+    "y": 220,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "d_pg_tempo",
+    "type": "postgresql",
+    "z": "flow_dashboard",
+    "name": "Minutos por setor (hoje)",
+    "query": "WITH amostras AS (\n    SELECT p.dispositivo_id, p.setor_id, p.registrado_em,\n           lead(p.registrado_em) OVER (PARTITION BY p.dispositivo_id ORDER BY p.registrado_em) AS proxima\n    FROM museu.posicoes p\n    WHERE p.registrado_em >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'\n)\nSELECT st.nome AS setor,\n       round(sum(least(extract(epoch FROM (coalesce(a.proxima, a.registrado_em) - a.registrado_em)), 300)) / 60)::int AS minutos\nFROM amostras a\nJOIN museu.setores st ON st.id = a.setor_id\nGROUP BY st.nome\nORDER BY minutos DESC, st.nome;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 420,
+    "y": 280,
+    "wires": [
+      [
+        "d_ui_tempo"
+      ]
+    ]
+  },
+  {
+    "id": "d_ui_tempo",
+    "type": "ui-chart",
+    "z": "flow_dashboard",
+    "group": "grp_setores",
+    "name": "tempo por setor",
+    "label": "Minutos acumulados por setor hoje",
+    "order": 2,
+    "chartType": "bar",
+    "category": "Minutos",
+    "categoryType": "str",
+    "xAxisLabel": "",
+    "xAxisProperty": "setor",
+    "xAxisPropertyType": "key",
+    "xAxisType": "category",
+    "xAxisFormat": "",
+    "xAxisFormatType": "auto",
+    "xmin": "",
+    "xmax": "",
+    "yAxisLabel": "",
+    "yAxisProperty": "minutos",
+    "yAxisPropertyType": "key",
+    "ymin": "0",
+    "ymax": "",
+    "bins": 10,
+    "action": "replace",
+    "stackSeries": false,
+    "pointShape": "circle",
+    "pointRadius": 4,
+    "showLegend": false,
+    "removeOlder": 1,
+    "removeOlderUnit": "3600",
+    "removeOlderPoints": "",
+    "interpolation": "linear",
+    "colors": [
+      "#0095ff",
+      "#ff7f0e",
+      "#2ca02c",
+      "#a347e1",
+      "#d62728",
+      "#ff9896",
+      "#9467bd",
+      "#c5b0d5"
+    ],
+    "textColor": [
+      "#666666"
+    ],
+    "textColorDefault": true,
+    "gridColor": [
+      "#e5e5e5"
+    ],
+    "gridColorDefault": true,
+    "width": 6,
+    "height": 6,
+    "className": "",
+    "x": 700,
+    "y": 280,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "d_pg_nav",
+    "type": "postgresql",
+    "z": "flow_dashboard",
+    "name": "Situação dos navegadores",
+    "query": "SELECT d.id AS \"Navegador\",\n       CASE WHEN NOT d.ativo THEN 'Manutenção'\n            WHEN s.id IS NOT NULL THEN 'Emprestado'\n            WHEN d.bateria IS NOT NULL AND d.bateria < 30 THEN 'Carregar'\n            ELSE 'Livre' END AS \"Situação\",\n       coalesce(v.nome, '—') AS \"Visitante\",\n       CASE WHEN s.id IS NOT NULL THEN coalesce(st.nome, '—') ELSE '—' END AS \"Setor\",\n       coalesce(d.bateria::text || '%', '—') AS \"Bateria\",\n       CASE WHEN d.ultimo_contato IS NULL THEN '—'\n            WHEN now() - d.ultimo_contato < interval '2 hours'\n                 THEN 'há ' || (extract(epoch FROM (now() - d.ultimo_contato)) / 60)::int || ' min'\n            WHEN now() - d.ultimo_contato < interval '2 days'\n                 THEN 'há ' || (extract(epoch FROM (now() - d.ultimo_contato)) / 3600)::int || ' h'\n            ELSE 'há ' || (extract(epoch FROM (now() - d.ultimo_contato)) / 86400)::int || ' dias' END AS \"Último contato\"\nFROM museu.dispositivos d\nLEFT JOIN museu.sessoes s ON s.dispositivo_id = d.id AND s.fim IS NULL\nLEFT JOIN museu.visitantes v ON v.id = s.visitante_id\nLEFT JOIN LATERAL (\n    SELECT setor_id FROM museu.posicoes p\n    WHERE p.dispositivo_id = d.id\n    ORDER BY registrado_em DESC LIMIT 1\n) u ON TRUE\nLEFT JOIN museu.setores st ON st.id = u.setor_id\nORDER BY d.id;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 420,
+    "y": 340,
+    "wires": [
+      [
+        "d_ui_nav"
+      ]
+    ]
+  },
+  {
+    "id": "d_ui_nav",
+    "type": "ui-table",
+    "z": "flow_dashboard",
+    "group": "grp_navegadores",
+    "name": "navegadores",
+    "label": "",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "maxrows": 0,
+    "passthru": false,
+    "autocols": true,
+    "showSearch": false,
+    "selectionType": "none",
+    "columns": [],
+    "mobileBreakpoint": "sm",
+    "mobileBreakpointType": "defaults",
+    "action": "replace",
+    "x": 700,
+    "y": 340,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "d_pg_agenda",
+    "type": "postgresql",
+    "z": "flow_dashboard",
+    "name": "Agenda de eventos",
+    "query": "SELECT to_char(e.inicio AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI') AS \"Início\",\n       e.titulo AS \"Evento\",\n       coalesce(st.nome, '—') AS \"Setor\",\n       CASE WHEN now() BETWEEN e.inicio AND e.inicio + e.duracao_min * interval '1 minute' THEN 'Acontecendo'\n            WHEN e.inicio > now() THEN 'Em breve'\n            ELSE 'Encerrado' END AS \"Situação\"\nFROM museu.eventos e\nLEFT JOIN museu.setores st ON st.id = e.setor_id\nWHERE e.inicio + e.duracao_min * interval '1 minute' >= now() - interval '1 hour'\nORDER BY e.inicio\nLIMIT 10;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 420,
+    "y": 400,
+    "wires": [
+      [
+        "d_ui_agenda"
+      ]
+    ]
+  },
+  {
+    "id": "d_ui_agenda",
+    "type": "ui-table",
+    "z": "flow_dashboard",
+    "group": "grp_agenda",
+    "name": "agenda",
+    "label": "",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "maxrows": 0,
+    "passthru": false,
+    "autocols": true,
+    "showSearch": false,
+    "selectionType": "none",
+    "columns": [],
+    "mobileBreakpoint": "sm",
+    "mobileBreakpointType": "defaults",
+    "action": "replace",
+    "x": 700,
+    "y": 400,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "d_pg_avisos",
+    "type": "postgresql",
+    "z": "flow_dashboard",
+    "name": "Últimos avisos enviados",
+    "query": "SELECT to_char(a.enviado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS \"Hora\",\n       a.dispositivo_id AS \"Navegador\",\n       a.tipo AS \"Tipo\",\n       a.texto AS \"Aviso\"\nFROM museu.avisos a\nORDER BY a.enviado_em DESC\nLIMIT 10;",
+    "postgreSQLConfig": "cfg_pg",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 420,
+    "y": 460,
+    "wires": [
+      [
+        "d_ui_avisos"
+      ]
+    ]
+  },
+  {
+    "id": "d_ui_avisos",
+    "type": "ui-table",
+    "z": "flow_dashboard",
+    "group": "grp_avisos",
+    "name": "avisos recentes",
+    "label": "",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "maxrows": 0,
+    "passthru": false,
+    "autocols": true,
+    "showSearch": false,
+    "selectionType": "none",
+    "columns": [],
+    "mobileBreakpoint": "sm",
+    "mobileBreakpointType": "defaults",
+    "action": "replace",
+    "x": 700,
+    "y": 460,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "d_c2",
+    "type": "comment",
+    "z": "flow_dashboard",
+    "name": "2. Bateria ao vivo (MQTT)",
+    "info": "A série é o id do navegador (msg.topic) e o valor é payload.bateria.",
+    "x": 250,
+    "y": 540,
+    "wires": []
+  },
+  {
+    "id": "d_in_status",
+    "type": "mqtt in",
+    "z": "flow_dashboard",
+    "name": "Status do navegador",
+    "topic": "museu/+/status",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "cfg_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 600,
+    "wires": [
+      [
+        "d_ch_bateria"
+      ]
+    ]
+  },
+  {
+    "id": "d_ch_bateria",
+    "type": "change",
+    "z": "flow_dashboard",
+    "name": "série = navegador, valor = bateria",
+    "rules": [
+      {
+        "t": "set",
+        "p": "topic",
+        "pt": "msg",
+        "to": "$split(topic, \"/\")[1]",
+        "tot": "jsonata"
+      },
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "payload.bateria",
+        "tot": "msg"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 410,
+    "y": 600,
+    "wires": [
+      [
+        "d_ui_bateria"
+      ]
+    ]
+  },
+  {
+    "id": "d_ui_bateria",
+    "type": "ui-chart",
+    "z": "flow_dashboard",
+    "group": "grp_bateria",
+    "name": "bateria",
+    "label": "Bateria por navegador (%)",
+    "order": 1,
+    "chartType": "line",
+    "category": "topic",
+    "categoryType": "msg",
+    "xAxisLabel": "",
+    "xAxisProperty": "",
+    "xAxisPropertyType": "timestamp",
+    "xAxisType": "time",
+    "xAxisFormat": "",
+    "xAxisFormatType": "auto",
+    "xmin": "",
+    "xmax": "",
+    "yAxisLabel": "%",
+    "yAxisProperty": "payload",
+    "yAxisPropertyType": "msg",
+    "ymin": "0",
+    "ymax": "100",
+    "bins": 10,
+    "action": "append",
+    "stackSeries": false,
+    "pointShape": "circle",
+    "pointRadius": 4,
+    "showLegend": true,
+    "removeOlder": 1,
+    "removeOlderUnit": "3600",
+    "removeOlderPoints": "",
+    "colors": [
+      "#0095ff",
+      "#ff0000",
+      "#ff7f0e",
+      "#2ca02c",
+      "#a347e1",
+      "#d62728",
+      "#ff9896",
+      "#9467bd",
+      "#c5b0d5"
+    ],
+    "textColor": [
+      "#666666"
+    ],
+    "textColorDefault": true,
+    "gridColor": [
+      "#e5e5e5"
+    ],
+    "gridColorDefault": true,
+    "width": 6,
+    "height": 6,
+    "className": "",
+    "interpolation": "linear",
+    "x": 700,
+    "y": 600,
+    "wires": [
+      []
+    ]
+  }
+]
