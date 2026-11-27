@@ -1,6 +1,8 @@
 // TESTE: aviso no ePaper baseado na localização (WiFi + API do Google)
 // As telas do Luis continuam funcionando via MQTT (tela/4), e a tela 1
 // também é acionada sozinha quando o ESP entra no raio de um evento simulado.
+// [NOVO] A tela 3 é acionada sozinha quando outro foguete (ESP) chega perto,
+// detectado via ESP-NOW (mesmo esquema do IOT26.ino) — ver verificarFoguetes().
 
 // ===== [Luis + Meta 1] includes =====
 #include <Arduino.h>
@@ -12,6 +14,12 @@
 #include <U8g2_for_Adafruit_GFX.h>
 #include <GFButton.h>
 #include <ArduinoJson.h>
+#include <esp_now.h>   // [NOVO] proximidade entre foguetes
+#include <esp_mac.h>
+
+#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
+#error "Este codigo precisa do core ESP32 3.x (Ferramentas > Placa > Gerenciador de Placas > esp32)"
+#endif
 
 // ===== [Meta 1] credenciais (preencher localmente, nunca commitar) =====
 const char* WIFI_SSID      = "";
@@ -59,6 +67,45 @@ bool avisado = false;
 
 const unsigned long INTERVALO_MS = 15000;   // [Meta 1] uma consulta a cada 15 s
 unsigned long ultimaConsulta = 0;
+
+// ===== [NOVO] proximidade entre foguetes (ESP-NOW, baseado no IOT26.ino) =====
+// As duas placas precisam estar na MESMA rede WiFi: o ESP-NOW usa o canal do roteador.
+const bool  USAR_PROXIMIDADE = true;
+const char* MEU_NOME = "Foguete 1";   // cada placa com um nome diferente (máx. 15 letras)
+
+const int      RSSI_PERTO = -50;   // acima disso = "perto"
+const int      RSSI_LONGE = -60;   // abaixo disso = "saiu de perto" (histerese)
+const int      RSSI_1M    = -59;   // RSSI medido a 1 m (calibrar)
+const uint32_t TIMEOUT_MS = 4000;  // sem ouvir o outro por esse tempo = sumiu
+                                   // (maior que no IOT26.ino: o scan da geolocalização deixa o rádio surdo ~2-3 s)
+const uint32_t FORGET_MS  = 30000; // sem ouvir por esse tempo = remove da tabela
+const unsigned long INTERVALO_TELA_MS = 5000;   // não redesenha o ePaper a cada beacon
+
+const int MAX_PEERS = 20;
+uint8_t broadcastAddr[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+typedef struct {
+  char nome[16];
+} Msg;
+
+struct Peer {
+  // escritos pelo callback de recepção (acessar só com a trava)
+  uint8_t  mac[6];
+  char     nome[16];
+  float    rssi;       // RSSI suavizado
+  uint32_t lastSeen;
+  // usado só pelo loop
+  bool     perto;
+};
+
+Peer peers[MAX_PEERS];
+volatile int nPeers = 0;
+portMUX_TYPE peersMux = portMUX_INITIALIZER_UNLOCKED;
+
+Msg msgSaida;
+String fogueteMostrado = "";        // nome do foguete que está na tela 3 agora
+int distanciaMostrada = -1;
+unsigned long ultimoDesenhoFoguete = 0;
 
 
 // ===== [Luis] desenho das telas =====
@@ -418,6 +465,168 @@ void verificarProximidade() {
 }
 
 
+// ===== [NOVO] proximidade entre foguetes via ESP-NOW (baseado no IOT26.ino) =====
+
+// RSSI → metros (mesma fórmula do test_ble_cliente.cpp)
+float calcularDistancia(float potenciaSinal) {
+  if (potenciaSinal == 0) {
+    return -1.0;
+  }
+  float razao = potenciaSinal / RSSI_1M;
+  float d;
+  if (razao < 1.0) {
+    d = pow(razao, 10);
+  } else {
+    d = (0.89976) * pow(razao, 7.7095) + 0.111;
+  }
+  return d;
+}
+
+// chamar com a trava já pega
+Peer* getPeerLocked(const uint8_t* mac) {
+  for (int i = 0; i < nPeers; i++) {
+    if (memcmp(peers[i].mac, mac, 6) == 0) return &peers[i];
+  }
+  if (nPeers >= MAX_PEERS) return nullptr;
+  Peer& p = peers[nPeers];
+  memset(&p, 0, sizeof(p));
+  memcpy(p.mac, mac, 6);
+  p.rssi = -90;
+  nPeers = nPeers + 1;
+  return &p;
+}
+
+// callback do ESP-NOW: roda fora do loop, então só atualiza a tabela (sem Serial)
+void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+  if (len != sizeof(Msg)) return;
+  Msg in;
+  memcpy(&in, data, sizeof(in));
+  in.nome[sizeof(in.nome) - 1] = '\0';
+
+  portENTER_CRITICAL(&peersMux);
+  Peer* p = getPeerLocked(info->src_addr);
+  if (p) {
+    memcpy(p->nome, in.nome, sizeof(p->nome));
+    p->rssi = p->rssi * 0.7f + info->rx_ctrl->rssi * 0.3f;   // média móvel
+    p->lastSeen = millis();
+  }
+  portEXIT_CRITICAL(&peersMux);
+}
+
+void enviarBeacon() {
+  esp_now_send(broadcastAddr, (uint8_t*)&msgSaida, sizeof(msgSaida));
+}
+
+void iniciarEspNow() {
+  strncpy(msgSaida.nome, MEU_NOME, sizeof(msgSaida.nome) - 1);
+  msgSaida.nome[sizeof(msgSaida.nome) - 1] = '\0';
+
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("Erro no esp_now_init");
+    return;
+  }
+  esp_now_register_recv_cb(onRecv);
+
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, broadcastAddr, 6);
+  esp_now_add_peer(&peer);
+
+  Serial.printf("Eu sou %s (canal WiFi %d)\n", msgSaida.nome, WiFi.channel());
+}
+
+// Remove da tabela quem não é ouvido há muito tempo.
+void forgetOldPeers(uint32_t agora) {
+  portENTER_CRITICAL(&peersMux);
+  for (int i = 0; i < nPeers; ) {
+    if ((int32_t)(agora - peers[i].lastSeen) > (int32_t)FORGET_MS) {
+      peers[i] = peers[nPeers - 1];
+      nPeers = nPeers - 1;
+    } else {
+      i++;
+    }
+  }
+  portEXIT_CRITICAL(&peersMux);
+}
+
+// Atualiza quem está perto e mostra o mais próximo na tela 3.
+void verificarFoguetes() {
+  static uint32_t ultimoLog = 0, ultimoForget = 0;
+  uint32_t agora = millis();
+
+  String maisPertoNome = "";
+  float  maisPertoRssi = -1000;
+  bool   log = (agora - ultimoLog > 1000);
+  if (log) ultimoLog = agora;
+
+  for (int i = 0; i < nPeers; i++) {
+    // copia os dados do callback com a trava pega
+    portENTER_CRITICAL(&peersMux);
+    if (i >= nPeers) { portEXIT_CRITICAL(&peersMux); break; }
+    float    rssi     = peers[i].rssi;
+    uint32_t lastSeen = peers[i].lastSeen;
+    char     nomePeer[16];
+    memcpy(nomePeer, peers[i].nome, sizeof(nomePeer));
+    portEXIT_CRITICAL(&peersMux);
+
+    Peer& p = peers[i];
+    bool vivo = (int32_t)(agora - lastSeen) < (int32_t)TIMEOUT_MS;
+
+    // detecção de proximidade com histerese
+    if (!p.perto && vivo && rssi > RSSI_PERTO) {
+      p.perto = true;
+      Serial.printf(">>> %s CHEGOU PERTO! (rssi %.0f)\n", nomePeer, rssi);
+    } else if (p.perto && (!vivo || rssi < RSSI_LONGE)) {
+      p.perto = false;
+      Serial.printf("<<< %s se afastou\n", nomePeer);
+    }
+
+    if (p.perto && rssi > maisPertoRssi) {
+      maisPertoRssi = rssi;
+      maisPertoNome = nomePeer;
+    }
+
+    if (log) {
+      Serial.printf("  %s rssi=%.0f ~%.1f m %s\n", nomePeer, rssi,
+                    calcularDistancia(rssi), p.perto ? "[PERTO]" : "");
+    }
+  }
+
+  if (maisPertoNome != "") {
+    int d = (int)round(calcularDistancia(maisPertoRssi));
+    if (d < 1) d = 1;
+
+    bool novoEncontro = (maisPertoNome != fogueteMostrado);
+    bool nossaTela    = (telaAtual == 3 && nome == fogueteMostrado);
+    bool atualizar    = nossaTela && d != distanciaMostrada &&
+                        millis() - ultimoDesenhoFoguete >= INTERVALO_TELA_MS;
+
+    // novo encontro sempre aparece; depois só atualiza a distância se a tela 3 ainda for nossa
+    if (novoEncontro || atualizar) {
+      nome = maisPertoNome;
+      distancia = d;
+      telaAtual = 3;
+      precisaDesenhar = true;
+      fogueteMostrado = maisPertoNome;
+      distanciaMostrada = d;
+      ultimoDesenhoFoguete = millis();
+    }
+  } else if (fogueteMostrado != "") {
+    // ninguém mais perto: só limpa se a tela ainda for o nosso aviso (não apaga tela do MQTT)
+    if (telaAtual == 3 && nome == fogueteMostrado) {
+      telaAtual = 0;
+      precisaDesenhar = true;
+    }
+    fogueteMostrado = "";
+    distanciaMostrada = -1;
+  }
+
+  if (agora - ultimoForget > 5000) {
+    ultimoForget = agora;
+    forgetOldPeers(agora);
+  }
+}
+
+
 // ===== [Luis] setup (+ consulta imediata da Meta 1) =====
 void setup() {
   Serial.begin(115200); delay(500);
@@ -432,6 +641,9 @@ void setup() {
   fontes.setForegroundColor(GxEPD_BLACK);
 
   reconectarWiFi();
+  if (USAR_PROXIMIDADE) {
+    iniciarEspNow();   // [NOVO] depois do WiFi: o ESP-NOW usa o canal do roteador
+  }
   conexaoSegura.setInsecure();   // sem certificados.h, para o arquivo funcionar sozinho
   mqtt.begin("mqtt.janks.dev.br", 8883, conexaoSegura);
   mqtt.onMessage(recebeuMensagem);
@@ -457,6 +669,18 @@ void loop() {
   if (USAR_GEOLOCALIZACAO && millis() - ultimaConsulta >= INTERVALO_MS) {
     ultimaConsulta = millis();
     verificarProximidade();
+  }
+
+  // [NOVO] beacon ESP-NOW ~6x por segundo + verifica foguetes por perto
+  if (USAR_PROXIMIDADE) {
+    static uint32_t ultimoBeacon = 0;
+    static uint32_t intervaloBeacon = 150;
+    if (millis() - ultimoBeacon > intervaloBeacon) {
+      ultimoBeacon = millis();
+      intervaloBeacon = 150 + random(0, 50);   // jitter para as placas não colidirem
+      enviarBeacon();
+    }
+    verificarFoguetes();
   }
 
   if (precisaDesenhar) {
