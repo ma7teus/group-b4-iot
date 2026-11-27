@@ -44,6 +44,10 @@ int obraSelecionada = 0;
 
 unsigned long instantePressionou = 0;
 
+// ===== [NOVO] liga/desliga as consultas à API do Google =====
+// false: não faz scan WiFi nem chama a API; as telas via MQTT e o botão continuam funcionando.
+const bool USAR_GEOLOCALIZACAO = true;
+
 // ===== [NOVO] evento simulado =====
 // Para calibrar: fique parado no local do evento, copie a lat/lng do Serial e cole aqui.
 const char* EVENTO_NOME = "Evento X";
@@ -450,7 +454,7 @@ void loop() {
   mqtt.loop();
 
   // [NOVO] a cada 30 s, verifica a proximidade do evento
-  if (millis() - ultimaConsulta >= INTERVALO_MS) {
+  if (USAR_GEOLOCALIZACAO && millis() - ultimaConsulta >= INTERVALO_MS) {
     ultimaConsulta = millis();
     verificarProximidade();
   }
