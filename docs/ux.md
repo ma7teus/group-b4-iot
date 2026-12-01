@@ -71,6 +71,20 @@ Regras:
 - **Cooldown**: depois de fechado, o mesmo alerta (ex.: o mesmo foguete) não volta por ~2 min.
 - **Expiração**: se ninguém fechar, some sozinho depois de ~30 s.
 
+## Próximos passos (fora do MVP)
+
+### 📍 "Você está aqui" (beacon do setor)
+
+- Cada setor tem um totem (beacon BLE). O navegador percebe qual totem está mais forte
+  e descobre em que sala o visitante está.
+- Na lista de **Setores**, o setor atual aparece **primeiro, marcado com "📍 Você está aqui"**.
+- O marcador só muda quando o visitante fica alguns segundos mais perto de outro totem,
+  para não ficar pulando entre salas vizinhas.
+- Sem totem por perto, a lista fica como no MVP (sem marcador).
+- Mesma regra da navegação: a lista não é reordenada enquanto o visitante está mexendo no botão.
+- Junta as duas localizações: o WiFi diz a ala/prédio (filtra a lista) e o beacon diz a sala
+  (marca o setor atual).
+
 ## Pendências
 
 - Telas de Setores e de Obra (curiosidades) que o Luis está fazendo ainda não estão no GitHub.
