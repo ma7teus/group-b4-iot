@@ -41,7 +41,6 @@ Com `MQTT_USUARIO` preenchido no `config.py`, o site:
 | `museu/{id}/fim` | site → ESP | `{"motivo": "devolvido"}` |
 | `museu/{id}/status` | ESP → site | `{"bateria": 87}` |
 | `museu/{id}/scan` | ESP → site | `{"beacons": [{"id": "fda50693-a4e2-4fb1-afcf-c6eb07647825", "rssi": -61}]}` |
-| `museu/{id}/setor` | site → Node-RED (retida) | `{"setor_id": 2, "setor": "Galeria de Arte Moderna"}` (só quando o setor muda) |
 
 No `scan`, `id` é o UUID do beacon BLE (o `getProximityUUID().toString()` da Prática 3) ou o BSSID do roteador WiFi. O setor do visitante é o do beacon cadastrado com o RSSI mais forte.
 
@@ -62,19 +61,6 @@ Atalho que dispensa o Node-RED: ao cadastrar um evento em `/eventos`, o próprio
 - `nome` é o título cortado em 12 letras (o ePaper não quebra linha) e `distancia` é fixa em 300 (ainda não há distância real até o evento).
 - Precisa de `MQTT_USUARIO` e `MQTT_SENHA` no `config.py`. Sem eles o site só imprime `(sem MQTT) tela/4 …` no terminal.
 - A mensagem não é retida: ligue o ESP antes de cadastrar. Para testar só o ESP, publique o mesmo JSON em `tela/4` pelo MQTTX.
-
-## Node-RED
-
-Os fluxos ficam em `nodered/`. O desenho dos pipelines e a ordem de importação estão em [`nodered/DESENHO.md`](nodered/DESENHO.md).
-
-| Arquivo | O que faz | Pacote extra |
-|---|---|---|
-| `avisos.sql` | Tabela `museu.avisos` (rode depois do `schema.sql`) | — |
-| `flows_museu_nucleo.json` | Avisos (`museu/+/setor` → `museu/{id}/aviso`), monitor de bateria, queda e ajuda, simulador | `node-red-contrib-postgresql` |
-| `flows_museu_dashboard.json` | Painel em `/museu/painel` | `@flowfuse/node-red-dashboard` |
-| `flows_museu_telegram.json` | Alertas e comandos da equipe no Telegram | `node-red-contrib-telegrambot` |
-
-Nenhum arquivo traz senha: depois de importar, preencha usuário e senha nos nós de MQTT e PostgreSQL.
 
 ## Grafana
 

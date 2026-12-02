@@ -58,17 +58,8 @@ def registrar_scan(dispositivo, leituras):
         if identificador in conhecidos and (melhor is None or leitura["rssi"] > melhor["rssi"]):
             melhor = {"setor_id": conhecidos[identificador], "rssi": leitura["rssi"]}
     executar("UPDATE dispositivos SET ultimo_contato = now() WHERE id = %s", (dispositivo,))
-    if not melhor:
-        return None
-    anterior = consultar(
-        "SELECT setor_id FROM posicoes WHERE dispositivo_id = %s ORDER BY registrado_em DESC LIMIT 1",
-        (dispositivo,),
-    )
-    executar(
-        "INSERT INTO posicoes (dispositivo_id, setor_id) VALUES (%s, %s)",
-        (dispositivo, melhor["setor_id"]),
-    )
-    if anterior and anterior[0]["setor_id"] == melhor["setor_id"]:
-        return None  # continua no mesmo setor
-    setor = consultar("SELECT id AS setor_id, nome AS setor FROM setores WHERE id = %s", (melhor["setor_id"],))
-    return setor[0]  # mudou de setor: {"setor_id": 2, "setor": "Galeria..."}
+    if melhor:
+        executar(
+            "INSERT INTO posicoes (dispositivo_id, setor_id) VALUES (%s, %s)",
+            (dispositivo, melhor["setor_id"]),
+        )

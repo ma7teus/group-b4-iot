@@ -67,10 +67,7 @@ def on_message(cliente, dados_usuario, mensagem):
         if tipo == "status" and "bateria" in dados:
             banco.atualizar_status(dispositivo, dados["bateria"])
         elif tipo == "scan":
-            novo_setor = banco.registrar_scan(dispositivo, dados.get("beacons", []))
-            if novo_setor:
-                # O Node-RED ouve este tópico para mandar os avisos do setor
-                publicar(f"museu/{dispositivo}/setor", dict(novo_setor), retida=True)
+            banco.registrar_scan(dispositivo, dados.get("beacons", []))
     except Exception as erro:
         print("Erro ao gravar " + mensagem.topic + ": " + str(erro))
 
@@ -103,8 +100,7 @@ def publicar(topico, dados, retida=False):
 
 
 # ---------- teste simples: evento cadastrado -> tela do ESP ----------
-# Foge da divisão do Trello (lá o Node-RED gera os avisos em museu/{id}/aviso): aqui o próprio site
-# publica o evento no tópico que o ESP do commit 8b12796 (tests/telas_wepaper_mqtt.cpp) assina.
+# O próprio site publica o evento no tópico que o ESP do commit 8b12796 (tests/telas_wepaper_mqtt.cpp) assina.
 # Esse ESP assina "tela/4" e, para {"tela": 1, "nome": "...", "distancia": N}, desenha
 # "<nome> está a <N> metros de você.".
 TOPICO_TELA = getattr(config, "MQTT_TOPICO_TELA", "tela/4")
