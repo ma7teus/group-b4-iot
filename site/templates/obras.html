@@ -3,18 +3,35 @@
 {% block conteudo %}
 <div>
   <h1>Obras</h1>
-  <p class="muted">Dados reais do banco da aula (schema <code>public</code>, tabelas <code>obra</code> e <code>atracoes</code>, de outros grupos). O site só lê: não grava nada nessas tabelas.</p>
+  <p class="muted">As obras de cada setor vão, retidas, para <code>museu/setores/{id}/obras</code>. O ESP assina esse tópico quando o visitante entra no setor e mostra uma curiosidade por vez.</p>
 </div>
 
 <section>
-  <h2>Enviar ao navegador</h2>
-  <p class="muted">Publica as {{ para_enviar | length }} primeiras obras em <code>{{ topico }}</code>; o ESP mostra a tela “Selecione a obra:” (o C++ só lista 3).</p>
-  {% if para_enviar %}
-  <ol>{% for t in para_enviar %}<li>{{ t }}</li>{% endfor %}</ol>
-  {% endif %}
-  <form method="post" action="{{ url_for('enviar_obras') }}">
-    <div class="actions"><button type="submit"{% if not para_enviar %} disabled{% endif %}>Enviar obras ao navegador</button></div>
+  <h2>Nova obra</h2>
+  <form method="post" action="{{ url_for('cadastrar_obra') }}">
+    <div class="row">
+      <label for="nome">Nome (até 12 letras)<input id="nome" name="nome" required maxlength="12" autocomplete="off" placeholder="Ex.: GabiDeusa"></label>
+      <label for="setor">Setor<select id="setor" name="setor">{% for s in setores %}<option value="{{ s.id }}">{{ s.nome }}</option>{% endfor %}</select></label>
+    </div>
+    <label for="curiosidades">Curiosidades, uma por linha<textarea id="curiosidades" name="curiosidades" rows="4"></textarea></label>
+    <div class="actions"><button type="submit">Adicionar obra</button></div>
   </form>
+</section>
+
+<section>
+  <h2>Obras <span class="muted">({{ obras | length }})</span></h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Setor</th><th>Nome</th><th>Curiosidades</th><th class="r"></th></tr></thead>
+    <tbody>
+    {% for o in obras %}
+      <tr><td>{{ o.setor }}</td><td>{{ o.nome }}</td>
+        <td>{% for c in o.curiosidades %}<div>{{ c }}</div>{% else %}<span class="muted">nenhuma</span>{% endfor %}</td>
+        <td class="r">{% with acao=url_for('remover_obra', obra_id=o.id) %}{% include '_remover.html' %}{% endwith %}</td></tr>
+    {% else %}
+      <tr><td colspan="4" class="empty">Nenhuma obra cadastrada.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
 </section>
 
 <section>
@@ -22,35 +39,7 @@
   {% if escolha %}
   <p><strong>{{ escolha.obra }}</strong> (posição {{ escolha.indice + 1 }}), recebida às {{ escolha.quando }}.</p>
   {% else %}
-  <p class="muted">Nenhuma escolha recebida ainda. Na tela “Selecione a obra:” do ESP, um clique curto troca a obra marcada e um clique longo (mais de 1 s) envia a escolha em <code>{{ topico_escolha }}</code>. Depois de escolher, recarregue esta página.</p>
+  <p class="muted">Nenhuma escolha recebida ainda. Com um clique longo (mais de 1 s) numa obra, o ESP envia a escolha em <code>{{ topico_escolha }}</code>. Depois de escolher, recarregue esta página.</p>
   {% endif %}
-</section>
-
-<section>
-  <h2>Obras <span class="muted">({{ obras | length }})</span></h2>
-  <div class="scroll"><table>
-    <thead><tr><th>#</th><th>Título</th><th>Artista</th><th>Ano</th><th>Descrição</th></tr></thead>
-    <tbody>
-    {% for o in obras %}
-      <tr><td>{{ o.id }}</td><td>{{ o.titulo }}</td><td>{{ o.artista or '—' }}</td><td>{{ o.ano or '—' }}</td><td>{{ o.descricao or '—' }}</td></tr>
-    {% else %}
-      <tr><td colspan="5" class="empty">Nenhuma obra no banco da aula.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-</section>
-
-<section>
-  <h2>Atrações <span class="muted">({{ atracoes | length }})</span></h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Nome</th><th>Obras</th><th>Coordenada X</th><th>Coordenada Y</th></tr></thead>
-    <tbody>
-    {% for a in atracoes %}
-      <tr><td>{{ a.nome }}</td><td>{{ a.qtd_obras }}</td><td>{{ a.coordenada_x }}</td><td>{{ a.coordenada_y }}</td></tr>
-    {% else %}
-      <tr><td colspan="4" class="empty">Nenhuma atração no banco da aula.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
 </section>
 {% endblock %}

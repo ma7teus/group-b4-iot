@@ -17,6 +17,7 @@ FORMATO_MAC = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 FORMATO_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 IDIOMAS = {"pt": "Português", "en": "English", "es": "Español"}
 BATERIA_BAIXA = 30
+MAX_NOME = 12  # o ePaper não quebra linha (docs/requisitos-tecnicos.md)
 
 
 # ---------- formatação usada nas páginas ----------
@@ -134,8 +135,8 @@ def entregar_navegador():
     idioma = request.form.get("idioma", "pt")
     grupo = request.form.get("grupo", "").strip() or None
     dispositivo = request.form.get("dispositivo", "")
-    if not nome:
-        flash("Escreva o nome do visitante.", "err")
+    if not nome or len(nome) > MAX_NOME:
+        flash(f"Escreva o nome do visitante, com até {MAX_NOME} letras.", "err")
         return voltar("recepcao")
     if not dispositivo:
         flash("Não há navegador livre. Receba um de volta ou tire um da manutenção.", "err")
@@ -156,9 +157,7 @@ def entregar_navegador():
     finally:
         conexao.close()
 
-    # O navegador recebe quem está com ele (mensagem retida: chega mesmo se ele reiniciar)
-    mqtt_navegador.publicar(f"museu/{dispositivo}/visitante",
-                            {"nome": nome, "idioma": idioma, "grupo": grupo}, retida=True)
+    mqtt_navegador.publicar_dispositivos()  # os navegadores ficam sabendo quem está com quem
     flash(f"{dispositivo} entregue para {nome}.", "ok")
     return voltar("recepcao")
 
@@ -170,8 +169,7 @@ def receber_navegador(sessao_id):
         (sessao_id,))
     if linhas:
         dispositivo = linhas[0]["dispositivo_id"]
-        mqtt_navegador.publicar(f"museu/{dispositivo}/visitante", None, retida=True)  # apaga a retida
-        mqtt_navegador.publicar(f"museu/{dispositivo}/fim", {"motivo": "devolvido"})
+        mqtt_navegador.publicar_dispositivos()
         flash(f"{dispositivo} recebido de volta.", "ok")
     return voltar("recepcao")
 
@@ -210,6 +208,7 @@ def cadastrar_navegador():
     else:
         try:
             banco.executar("INSERT INTO dispositivos (id, mac) VALUES (%s, %s)", (identificador, mac))
+            mqtt_navegador.publicar_dispositivos()
             flash(f"{identificador} cadastrado.", "ok")
         except psycopg2.errors.UniqueViolation:
             flash("Já existe um navegador com esse identificador ou MAC.", "err")
@@ -229,6 +228,7 @@ def alternar_manutencao(identificador):
 def remover_navegador(identificador):
     try:
         banco.executar("DELETE FROM dispositivos WHERE id = %s", (identificador,))
+        mqtt_navegador.publicar_dispositivos()
         flash(f"{identificador} removido.", "ok")
     except psycopg2.errors.ForeignKeyViolation:
         flash(f"{identificador} já foi emprestado antes; coloque em manutenção em vez de remover.", "err")
@@ -302,9 +302,10 @@ def remover_evento(evento_id):
 @app.get("/setores")
 def setores():
     lista = banco.consultar("""
-        SELECT st.id, st.nome, st.ala,
+        SELECT st.id, st.nome, st.ala, st.x_pct, st.y_pct, st.raio,
                (SELECT count(*) FROM beacons b WHERE b.setor_id = st.id) AS beacons,
-               (SELECT count(*) FROM eventos e WHERE e.setor_id = st.id) AS usos
+               (SELECT count(*) FROM eventos e WHERE e.setor_id = st.id)
+             + (SELECT count(*) FROM obras o WHERE o.setor_id = st.id) AS usos
         FROM setores st ORDER BY st.nome
     """)
     beacons = banco.consultar("""
@@ -318,11 +319,20 @@ def setores():
 def cadastrar_setor():
     nome = request.form.get("nome", "").strip()
     ala = request.form.get("ala", "").strip() or None
-    if not nome:
-        flash("Dê um nome ao setor.", "err")
+    x = request.form.get("x_pct", "").strip() or None
+    y = request.form.get("y_pct", "").strip() or None
+    raio = request.form.get("raio", "30").strip()
+    if not nome or len(nome) > MAX_NOME:
+        flash(f"Dê um nome ao setor, com até {MAX_NOME} letras.", "err")
+    elif (x is None) != (y is None):
+        flash("Preencha X e Y da planta, ou deixe os dois vazios.", "err")
+    elif not raio.isdigit() or int(raio) <= 0:
+        flash("O raio precisa ser maior que zero.", "err")
     else:
         try:
-            banco.executar("INSERT INTO setores (nome, ala) VALUES (%s, %s)", (nome, ala))
+            banco.executar("INSERT INTO setores (nome, ala, x_pct, y_pct, raio) VALUES (%s, %s, %s, %s, %s)",
+                           (nome, ala, x, y, int(raio)))
+            mqtt_navegador.publicar_setores()
             flash(f"{nome} adicionado.", "ok")
         except psycopg2.errors.UniqueViolation:
             flash("Já existe um setor com esse nome.", "err")
@@ -332,6 +342,8 @@ def cadastrar_setor():
 @app.post("/setores/<int:setor_id>/remover")
 def remover_setor(setor_id):
     banco.executar("DELETE FROM setores WHERE id = %s", (setor_id,))
+    mqtt_navegador.publicar_setores()
+    mqtt_navegador.apagar_obras(setor_id)
     flash("Setor removido.", "ok")
     return voltar("setores")
 
@@ -369,37 +381,41 @@ def remover_beacon(beacon_id):
     return voltar("setores")
 
 
-# ---------- obras (dados reais do banco da aula, só leitura) ----------
-# Vêm de public.obra e public.atracoes, tabelas de outros grupos. O site só faz SELECT nelas e
-# nunca lê a coluna "token" da obra.
+# ---------- obras de cada setor ----------
 
 @app.get("/obras")
 def obras():
     lista = banco.consultar("""
-        SELECT id, titulo, artista, ano, left(coalesce(descricao, ''), 140) AS descricao
-        FROM public.obra ORDER BY id
+        SELECT o.id, o.nome, o.curiosidades, st.nome AS setor
+        FROM obras o JOIN setores st ON st.id = o.setor_id ORDER BY st.nome, o.id
     """)
-    atracoes = banco.consultar("""
-        SELECT nome, qtd_obras, coordenada_x, coordenada_y FROM public.atracoes ORDER BY id
-    """)
-    para_enviar = [o["titulo"][:mqtt_navegador.MAX_TITULO_OBRA] for o in lista[:mqtt_navegador.MAX_OBRAS]]
-    return render_template("obras.html", obras=lista, atracoes=atracoes, para_enviar=para_enviar,
-                           topico=mqtt_navegador.TOPICO_TELA, escolha=mqtt_navegador.ULTIMA_ESCOLHA,
-                           topico_escolha=mqtt_navegador.TOPICO_ESCOLHA)
+    return render_template("obras.html", obras=lista, setores=lista_setores(),
+                           escolha=mqtt_navegador.ULTIMA_ESCOLHA, topico_escolha=mqtt_navegador.TOPICO_ESCOLHA)
 
 
-@app.post("/obras/enviar")
-def enviar_obras():
-    titulos = [o["titulo"] for o in banco.consultar(
-        "SELECT titulo FROM public.obra ORDER BY id LIMIT %s", (mqtt_navegador.MAX_OBRAS,))]
-    if not titulos:
-        flash("Não há obras no banco da aula para enviar.", "err")
-        return voltar("obras")
-    mqtt_navegador.enviar_obras_para_tela(titulos)
-    if mqtt_navegador.mqtt is None:
-        flash("MQTT desligado (MQTT_USUARIO vazio), nada foi enviado ao navegador.", "ok")
+@app.post("/obras")
+def cadastrar_obra():
+    nome = request.form.get("nome", "").strip()
+    setor = request.form.get("setor")
+    curiosidades = [linha.strip() for linha in request.form.get("curiosidades", "").splitlines() if linha.strip()]
+    if not nome or len(nome) > MAX_NOME:
+        flash(f"Dê um nome à obra, com até {MAX_NOME} letras.", "err")
+    elif not setor:
+        flash("Cadastre um setor primeiro.", "err")
     else:
-        flash(f"{len(titulos)} obra(s) enviada(s) ao navegador ({mqtt_navegador.TOPICO_TELA}).", "ok")
+        banco.executar("INSERT INTO obras (setor_id, nome, curiosidades) VALUES (%s, %s, %s)",
+                       (setor, nome, curiosidades))
+        mqtt_navegador.publicar_obras(int(setor))
+        flash(f"{nome} adicionada.", "ok")
+    return voltar("obras")
+
+
+@app.post("/obras/<int:obra_id>/remover")
+def remover_obra(obra_id):
+    linhas = banco.consultar("DELETE FROM obras WHERE id = %s RETURNING setor_id", (obra_id,))
+    if linhas:
+        mqtt_navegador.publicar_obras(linhas[0]["setor_id"])
+        flash("Obra removida.", "ok")
     return voltar("obras")
 
 

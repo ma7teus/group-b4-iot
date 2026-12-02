@@ -3,15 +3,18 @@
 {% block conteudo %}
 <div>
   <h1>Setores e beacons</h1>
-  <p class="muted">Cada beacon BLE ou roteador WiFi fica ligado a um setor. O beacon BLE é reconhecido pelo UUID (o mesmo do <code>getProximityUUID()</code> da Prática 3) e o roteador pelo BSSID. Quando o navegador envia o que detectou em <code>museu/{id}/scan</code>, o setor é o do sinal mais forte.</p>
+  <p class="muted">O site publica a lista de setores, retida, em <code>museu/setores</code> (o ESP filtra pela distância até o setor, dentro do raio). Cada beacon BLE ou roteador WiFi fica ligado a um setor. O beacon BLE é reconhecido pelo UUID (o mesmo do <code>getProximityUUID()</code> da Prática 3) e o roteador pelo BSSID. Quando o navegador envia o que detectou em <code>museu/{id}/scan</code>, o setor é o do sinal mais forte.</p>
 </div>
 
 <section>
   <h2>Novo setor</h2>
   <form method="post" action="{{ url_for('cadastrar_setor') }}">
     <div class="row">
-      <label for="nome">Nome<input id="nome" name="nome" required autocomplete="off" placeholder="Ex.: Galeria Leste"></label>
+      <label for="nome">Nome<input id="nome" name="nome" required maxlength="12" autocomplete="off" placeholder="Ex.: Ala Leste"></label>
       <label for="ala">Ala<input id="ala" name="ala" autocomplete="off"></label>
+      <label for="x_pct">X na planta (%)<input id="x_pct" name="x_pct" type="number" min="0" max="100" step="0.01"></label>
+      <label for="y_pct">Y na planta (%)<input id="y_pct" name="y_pct" type="number" min="0" max="100" step="0.01"></label>
+      <label for="raio">Raio (m)<input id="raio" name="raio" type="number" min="1" value="30" required></label>
     </div>
     <div class="actions"><button type="submit">Adicionar setor</button></div>
   </form>
@@ -20,15 +23,16 @@
 <section>
   <h2>Setores <span class="muted">({{ setores | length }})</span></h2>
   <div class="scroll"><table>
-    <thead><tr><th>Nome</th><th>Ala</th><th>Beacons</th><th class="r"></th></tr></thead>
+    <thead><tr><th>Nome</th><th>Ala</th><th>Planta (X, Y)</th><th>Raio</th><th>Beacons</th><th class="r"></th></tr></thead>
     <tbody>
     {% for s in setores %}
       <tr><td>{{ s.nome }}</td><td>{{ s.ala or '—' }}</td>
+        <td>{% if s.x_pct is not none %}{{ s.x_pct }}%, {{ s.y_pct }}%{% else %}<span class="s-warn">sem posição</span>{% endif %}</td><td>{{ s.raio }} m</td>
         <td class="{{ '' if s.beacons else 's-warn' }}">{{ s.beacons or 'nenhum' }}</td>
-        <td class="r">{% if s.beacons or s.usos %}<span class="muted" title="Tem beacons ou eventos">em uso</span>
+        <td class="r">{% if s.beacons or s.usos %}<span class="muted" title="Tem beacons, eventos ou obras">em uso</span>
           {% else %}{% with acao=url_for('remover_setor', setor_id=s.id) %}{% include '_remover.html' %}{% endwith %}{% endif %}</td></tr>
     {% else %}
-      <tr><td colspan="4" class="empty">Nenhum setor cadastrado.</td></tr>
+      <tr><td colspan="6" class="empty">Nenhum setor cadastrado.</td></tr>
     {% endfor %}
     </tbody>
   </table></div>

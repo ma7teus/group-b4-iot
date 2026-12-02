@@ -10,7 +10,7 @@
   <h2>Entregar navegador</h2>
   <form method="post" action="{{ url_for('entregar_navegador') }}">
     <div class="row">
-      <label for="nome">Nome do visitante<input id="nome" name="nome" required autocomplete="off"></label>
+      <label for="nome">Nome do visitante<input id="nome" name="nome" required maxlength="12" autocomplete="off"></label>
       <label for="idioma">Idioma
         <select id="idioma" name="idioma">{% for codigo, nome in IDIOMAS.items() %}<option value="{{ codigo }}">{{ nome }}</option>{% endfor %}</select>
       </label>

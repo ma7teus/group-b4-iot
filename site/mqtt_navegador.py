@@ -29,6 +29,10 @@ def on_connect(cliente, dados_usuario, flags, codigo):
     cliente.subscribe("museu/+/status")
     cliente.subscribe("museu/+/scan")
     cliente.subscribe(TOPICO_ESCOLHA)
+    try:  # a cada conexão (e ao iniciar o site), republica o estado do museu
+        publicar_tudo()
+    except Exception as erro:
+        print("Erro ao publicar os dados do museu: " + str(erro), flush=True)
 
 
 def on_disconnect(cliente, dados_usuario, codigo):
@@ -100,7 +104,7 @@ def publicar(topico, dados, retida=False):
 
 
 # ---------- teste simples: evento cadastrado -> tela do ESP ----------
-# O próprio site publica o evento no tópico que o ESP do commit 8b12796 (tests/telas_wepaper_mqtt.cpp) assina.
+# O próprio site publica o alerta no tópico que o ESP (tests/telas_wepaper_mqtt.cpp) assina.
 # Esse ESP assina "tela/4" e, para {"tela": 1, "nome": "...", "distancia": N}, desenha
 # "<nome> está a <N> metros de você.".
 TOPICO_TELA = getattr(config, "MQTT_TOPICO_TELA", "tela/4")
@@ -118,10 +122,50 @@ def enviar_alerta_fechamento(minutos):
     publicar(TOPICO_TELA, {"tela": 2, "nome": "Museu", "minutos": minutos})
 
 
-MAX_OBRAS = 3          # a tela 4 do ESP só lista 3 obras (o C++ corta o resto)
-MAX_TITULO_OBRA = 30   # largura útil da lista no ePaper, em letras
+
+# ---------- dados do museu para os ESPs (docs/requisitos-tecnicos.md, seção 1) ----------
+# Mensagens retidas: o broker guarda a última de cada tópico e entrega a quem assinar,
+# mesmo que o ESP ligue depois. Quando algo muda, o site republica no mesmo tópico.
+
+def publicar_setores():
+    """museu/setores: {"setores": [{"id", "nome", "lat", "lng", "raio"}]}.
+    lat/lng vêm da posição do setor na planta (x_pct, y_pct); null se ainda não foi preenchida."""
+    setores = banco.consultar("""
+        SELECT id, nome, round(planta_lat(y_pct)::numeric, 6)::float AS lat,
+               round(planta_lon(x_pct)::numeric, 6)::float AS lng, raio
+        FROM setores ORDER BY id
+    """)
+    publicar("museu/setores", {"setores": setores}, retida=True)
 
 
-def enviar_obras_para_tela(titulos):
-    """Tela 4 do ESP ("Selecione a obra:"): {"tela": 4, "obras": ["Obra A", "Obra B", "Obra C"]}."""
-    publicar(TOPICO_TELA, {"tela": 4, "obras": [t[:MAX_TITULO_OBRA] for t in titulos[:MAX_OBRAS]]})
+def publicar_obras(setor_id):
+    """museu/setores/{id}/obras: {"obras": [{"id", "nome", "curiosidades": ["..."]}]}."""
+    obras = banco.consultar("SELECT id, nome, curiosidades FROM obras WHERE setor_id = %s ORDER BY id",
+                            (setor_id,))
+    publicar(f"museu/setores/{setor_id}/obras", {"obras": obras}, retida=True)
+
+
+def apagar_obras(setor_id):
+    """Setor removido: mensagem vazia e retida apaga a retida do tópico."""
+    publicar(f"museu/setores/{setor_id}/obras", None, retida=True)
+
+
+def publicar_dispositivos():
+    """museu/dispositivos: {"dispositivos": [{"mac", "id", "nome", "grupo"}]}.
+    Navegador sem empréstimo ativo vai com nome e grupo vazios."""
+    dispositivos = banco.consultar("""
+        SELECT coalesce(d.mac::text, '') AS mac, d.id,
+               coalesce(v.nome, '') AS nome, coalesce(v.grupo, '') AS grupo
+        FROM dispositivos d
+        LEFT JOIN sessoes s ON s.dispositivo_id = d.id AND s.fim IS NULL
+        LEFT JOIN visitantes v ON v.id = s.visitante_id
+        ORDER BY d.id
+    """)
+    publicar("museu/dispositivos", {"dispositivos": dispositivos}, retida=True)
+
+
+def publicar_tudo():
+    publicar_setores()
+    for setor in banco.consultar("SELECT id FROM setores"):
+        publicar_obras(setor["id"])
+    publicar_dispositivos()

@@ -1,7 +1,7 @@
 -- Navegador do Museu · posições FICTÍCIAS para testar os dashboards do Grafana.
 --
 -- Gera uma posição por minuto para NAV-01, NAV-02, NAV-03 e NAV-05 nos últimos 7 dias, das 9h às 17h.
--- Cada visita começa e termina no Hall e passa por 3 a 5 setores. Há mais visitas às 10-11h e às 14-15h,
+-- Cada visita começa e termina na Entrada e passa por 3 a 5 setores. Há mais visitas às 10-11h e às 14-15h,
 -- e às 15h o Auditório atrai mais gente (palestra). Rode depois do schema.sql e do exemplos.sql.
 --
 -- ATENÇÃO: antes de gerar, apaga as posições desses 4 navegadores nos últimos 7 dias, inclusive as reais.
@@ -31,12 +31,12 @@ DECLARE
 BEGIN
   PERFORM setseed(0.42);
 
-  SELECT id INTO hall      FROM museu.setores WHERE nome = 'Hall de entrada';
-  SELECT id INTO galeria   FROM museu.setores WHERE nome = 'Galeria de Arte Moderna';
-  SELECT id INTO ciencias  FROM museu.setores WHERE nome = 'Sala de Ciências';
+  SELECT id INTO hall      FROM museu.setores WHERE nome = 'Entrada';
+  SELECT id INTO galeria   FROM museu.setores WHERE nome = 'Arte Moderna';
+  SELECT id INTO ciencias  FROM museu.setores WHERE nome = 'Ciências';
   SELECT id INTO auditorio FROM museu.setores WHERE nome = 'Auditório';
   IF hall IS NULL OR galeria IS NULL OR ciencias IS NULL OR auditorio IS NULL THEN
-    RAISE EXCEPTION 'Faltam os setores do exemplos.sql (Hall de entrada, Galeria de Arte Moderna, Sala de Ciências, Auditório)';
+    RAISE EXCEPTION 'Faltam os setores do exemplos.sql (Entrada, Arte Moderna, Ciências, Auditório)';
   END IF;
 
   DELETE FROM museu.posicoes
@@ -51,7 +51,7 @@ BEGIN
       limite := least((dia + time '17:00') AT TIME ZONE 'America/Sao_Paulo', now());
 
       WHILE t < limite LOOP
-        -- Planeja a visita: Hall, 3 a 5 setores sem repetir o anterior, Hall
+        -- Planeja a visita: Entrada, 3 a 5 setores sem repetir o anterior, Entrada
         hora := extract(hour FROM t AT TIME ZONE 'America/Sao_Paulo');
         plano_setor := ARRAY[hall];
         plano_min   := ARRAY[2 + floor(random() * 3)::int];

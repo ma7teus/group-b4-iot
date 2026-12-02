@@ -1,7 +1,7 @@
 # Copie este arquivo para config.py e preencha as senhas.
 # O config.py está no .gitignore para as senhas não irem para o GitHub.
 
-# PostgreSQL da aula (os mesmos dados do nó postgresql no Node-RED)
+# PostgreSQL da aula
 BANCO = {
     "host": "postgresql.janks.dev.br",
     "port": 5432,
@@ -20,7 +20,7 @@ MQTT_SENHA = ""
 # Se dois clientes usarem o mesmo ID, o broker derruba um deles.
 MQTT_ID = "b4-site-museu"
 # Tópico em que o site publica o evento recém-cadastrado, para o ESP de teste mostrar na tela.
-# O ESP do commit 8b12796 assina "tela/4": troque o 4 pelo número da sua bancada, se for outro.
+# O ESP (tests/telas_wepaper_mqtt.cpp) assina "tela/4": troque o 4 pelo número da sua bancada, se for outro.
 # (Opcional: sem esta linha o site usa "tela/4".)
 MQTT_TOPICO_TELA = "tela/4"
 # Tópico em que o ESP responde a obra escolhida na tela 4 (clique longo no botão). Também opcional.

@@ -1,6 +1,6 @@
 # group-b4-iot
 
-Navegador do Museu · grupo B4: um ESP32 com ePaper que acompanha o visitante pelo museu, mais o site de recepção e os fluxos do Node-RED.
+Navegador do Museu · grupo B4: um ESP32 com ePaper que acompanha o visitante pelo museu, mais o site de recepção, que publica os dados do museu no MQTT.
 
 | Pasta | O que tem |
 |---|---|
@@ -9,4 +9,4 @@ Navegador do Museu · grupo B4: um ESP32 com ePaper que acompanha o visitante pe
 | `site/` | Site Flask de recepção e cadastros, com PostgreSQL e MQTT ([README](site/README.md)) |
 | `site/grafana/` | Dashboards do Grafana: operação ao vivo e análise de visitação ([README](site/grafana/README.md)) |
 
-As senhas ficam fora do repositório: o site lê de `site/config.py` (copie de `site/config_exemplo.py`) e os fluxos do Node-RED são importados sem credenciais.
+As senhas ficam fora do repositório: o site lê de `site/config.py` (copie de `site/config_exemplo.py`).

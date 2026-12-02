@@ -1,14 +1,21 @@
 -- Dados de EXEMPLO para testar o site. Rode depois do schema.sql.
 -- Apaga tudo do schema museu antes de inserir.
 SET search_path TO museu;
-TRUNCATE posicoes, sessoes, visitantes, dispositivos, eventos, beacons, setores RESTART IDENTITY CASCADE;
+TRUNCATE posicoes, sessoes, visitantes, dispositivos, eventos, obras, beacons, setores RESTART IDENTITY CASCADE;
 
 -- x_pct, y_pct: posição na planta em % (0, 0 = canto noroeste), no mesmo sistema de public.atracoes.
-INSERT INTO setores (nome, ala, x_pct, y_pct) VALUES
-  ('Hall de entrada', 'Central', 50, 88),
-  ('Galeria de Arte Moderna', 'Leste', 78, 45),
-  ('Sala de Ciências', 'Oeste', 22, 45),
-  ('Auditório', 'Oeste', 22, 78);
+-- Nomes com até 12 letras: o ePaper não quebra linha.
+INSERT INTO setores (nome, ala, x_pct, y_pct, raio) VALUES
+  ('Entrada', 'Central', 50, 88, 20),
+  ('Arte Moderna', 'Leste', 78, 45, 30),
+  ('Ciências', 'Oeste', 22, 45, 30),
+  ('Auditório', 'Oeste', 22, 78, 20);
+
+INSERT INTO obras (setor_id, nome, curiosidades) VALUES
+  (2, 'Abaporu', ARRAY['Pintado por Tarsila do Amaral em 1928.', 'Inspirou o Manifesto Antropófago.']),
+  (2, 'Operários', ARRAY['Tarsila pintou 51 rostos de trabalhadores.']),
+  (3, 'Pêndulo', ARRAY['Mostra que a Terra gira: o plano do balanço muda devagar ao longo do dia.']),
+  (3, 'Telescópio', ARRAY['Galileu usou um parecido para ver as luas de Júpiter.', 'Aumentava só 20 vezes.']);
 
 -- O primeiro UUID é o do beacon usado na Prática 3; os outros são inventados.
 INSERT INTO beacons (identificador, setor_id, tipo, rssi_1m) VALUES

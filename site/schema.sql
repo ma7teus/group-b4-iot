@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS setores (
 -- ADD COLUMN IF NOT EXISTS também atualiza um banco criado antes destas colunas.
 ALTER TABLE setores ADD COLUMN IF NOT EXISTS x_pct NUMERIC(5,2) CHECK (x_pct BETWEEN 0 AND 100);
 ALTER TABLE setores ADD COLUMN IF NOT EXISTS y_pct NUMERIC(5,2) CHECK (y_pct BETWEEN 0 AND 100);
+-- Raio em metros: o ESP só lista os setores a essa distância da posição dele (docs/ux.md)
+ALTER TABLE setores ADD COLUMN IF NOT EXISTS raio SMALLINT NOT NULL DEFAULT 30 CHECK (raio > 0);
 
 -- Beacons BLE e roteadores WiFi usados para descobrir o setor do visitante
 CREATE TABLE IF NOT EXISTS beacons (
@@ -25,6 +27,14 @@ CREATE TABLE IF NOT EXISTS beacons (
   setor_id  INT NOT NULL REFERENCES setores(id) ON DELETE CASCADE,
   tipo      TEXT NOT NULL CHECK (tipo IN ('ble', 'wifi')),
   rssi_1m   SMALLINT                             -- RSSI medido a 1 m
+);
+
+-- Obras de cada setor. O ePaper mostra o nome numa linha só (até 12 letras) e uma curiosidade por vez.
+CREATE TABLE IF NOT EXISTS obras (
+  id            SERIAL PRIMARY KEY,
+  setor_id      INT NOT NULL REFERENCES setores(id) ON DELETE CASCADE,
+  nome          TEXT NOT NULL CHECK (char_length(nome) <= 12),
+  curiosidades  TEXT[] NOT NULL DEFAULT '{}'
 );
 
 -- Eventos com horário marcado; o fim gera "encerra em 30 minutos"
