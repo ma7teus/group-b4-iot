@@ -75,3 +75,7 @@ Os fluxos ficam em `nodered/`. O desenho dos pipelines e a ordem de importação
 | `flows_museu_telegram.json` | Alertas e comandos da equipe no Telegram | `node-red-contrib-telegrambot` |
 
 Nenhum arquivo traz senha: depois de importar, preencha usuário e senha nos nós de MQTT e PostgreSQL.
+
+## Grafana
+
+Dois dashboards em `grafana/` (Operação ao vivo e Análise da visitação), com o script de posições fictícias para testar. Como importar e o que cada painel mostra: [`grafana/README.md`](grafana/README.md).

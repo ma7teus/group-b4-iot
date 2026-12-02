@@ -11,6 +11,11 @@ CREATE TABLE IF NOT EXISTS setores (
   nome   TEXT NOT NULL UNIQUE,
   ala    TEXT
 );
+-- Posição do setor na planta, em porcentagem (0 a 100), no mesmo sistema de
+-- public.atracoes (coordenada_x, coordenada_y). Fica vazia até alguém preencher.
+-- ADD COLUMN IF NOT EXISTS também atualiza um banco criado antes destas colunas.
+ALTER TABLE setores ADD COLUMN IF NOT EXISTS x_pct NUMERIC(5,2) CHECK (x_pct BETWEEN 0 AND 100);
+ALTER TABLE setores ADD COLUMN IF NOT EXISTS y_pct NUMERIC(5,2) CHECK (y_pct BETWEEN 0 AND 100);
 
 -- Beacons BLE e roteadores WiFi usados para descobrir o setor do visitante
 CREATE TABLE IF NOT EXISTS beacons (
@@ -69,3 +74,30 @@ CREATE TABLE IF NOT EXISTS posicoes (
   registrado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS posicoes_recentes ON posicoes (dispositivo_id, registrado_em DESC);
+
+-- Onde o museu fica no mapa. O canto "inicio" é o ponto (0%, 0%) da planta e o "fim" é (100%, 100%),
+-- então trocar os cantos também gira ou espelha a planta. Uma linha só: mude com UPDATE.
+CREATE TABLE IF NOT EXISTS planta (
+  id          SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  lat_inicio  DOUBLE PRECISION NOT NULL,
+  lon_inicio  DOUBLE PRECISION NOT NULL,
+  lat_fim     DOUBLE PRECISION NOT NULL,
+  lon_fim     DOUBLE PRECISION NOT NULL
+);
+-- Valor inicial: retângulo de uns 60 m (norte-sul) por 80 m (leste-oeste) centrado no ponto que o
+-- teste de geolocalização gravou em public.device_locations. Inicio = canto noroeste, fim = sudeste.
+INSERT INTO planta (id, lat_inicio, lon_inicio, lat_fim, lon_fim)
+VALUES (1, -22.97983, -43.23329, -22.98037, -43.23251)
+ON CONFLICT (id) DO NOTHING;
+
+-- Porcentagem da planta -> latitude e longitude (para o mapa do Grafana). Exemplo:
+--   SELECT nome, museu.planta_lat(coordenada_y) AS latitude, museu.planta_lon(coordenada_x) AS longitude
+--   FROM public.atracoes;
+CREATE OR REPLACE FUNCTION planta_lat(y_pct NUMERIC) RETURNS DOUBLE PRECISION
+LANGUAGE sql STABLE AS $$
+  SELECT lat_inicio + (y_pct / 100.0) * (lat_fim - lat_inicio) FROM museu.planta WHERE id = 1
+$$;
+CREATE OR REPLACE FUNCTION planta_lon(x_pct NUMERIC) RETURNS DOUBLE PRECISION
+LANGUAGE sql STABLE AS $$
+  SELECT lon_inicio + (x_pct / 100.0) * (lon_fim - lon_inicio) FROM museu.planta WHERE id = 1
+$$;

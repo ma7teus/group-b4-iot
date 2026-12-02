@@ -3,11 +3,12 @@
 SET search_path TO museu;
 TRUNCATE posicoes, sessoes, visitantes, dispositivos, eventos, beacons, setores RESTART IDENTITY CASCADE;
 
-INSERT INTO setores (nome, ala) VALUES
-  ('Hall de entrada', 'Central'),
-  ('Galeria de Arte Moderna', 'Leste'),
-  ('Sala de Ciências', 'Oeste'),
-  ('Auditório', 'Oeste');
+-- x_pct, y_pct: posição na planta em % (0, 0 = canto noroeste), no mesmo sistema de public.atracoes.
+INSERT INTO setores (nome, ala, x_pct, y_pct) VALUES
+  ('Hall de entrada', 'Central', 50, 88),
+  ('Galeria de Arte Moderna', 'Leste', 78, 45),
+  ('Sala de Ciências', 'Oeste', 22, 45),
+  ('Auditório', 'Oeste', 22, 78);
 
 -- O primeiro UUID é o do beacon usado na Prática 3; os outros são inventados.
 INSERT INTO beacons (identificador, setor_id, tipo, rssi_1m) VALUES
