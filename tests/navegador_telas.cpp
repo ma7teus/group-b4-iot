@@ -213,20 +213,14 @@ void desenharMenu(String titulo, int marcado) {
     int i = inicio + linha;
     if (i < total) {
       int y = 56 + linha * 18;
-      String texto = textoItem(i);
 
+      // item marcado: bolinha preta à esquerda (como na tela 4 original do Luis)
       if (i == marcado) {
-        // item marcado: faixa preta com texto branco
-        tela.fillRect(14, y - 13, 254, 17, GxEPD_BLACK);
-        fontes.setForegroundColor(GxEPD_WHITE);
-        texto = "> " + texto;
-      } else {
-        texto = "   " + texto;
+        tela.fillCircle(26, y - 5, 5, GxEPD_BLACK);
       }
 
-      fontes.setCursor(20, y);
-      fontes.print(texto);
-      fontes.setForegroundColor(GxEPD_BLACK);
+      fontes.setCursor(40, y);
+      fontes.print(textoItem(i));
     }
   }
 
