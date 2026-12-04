@@ -445,8 +445,13 @@ void setup() {
 
   tela.init();
   tela.setRotation(3);
+  tela.fillScreen(GxEPD_WHITE);
+  tela.display(false);                       // atualização completa: limpa marcas antigas
+
   fontes.begin(tela);
   fontes.setForegroundColor(GxEPD_BLACK);
+  fontes.setBackgroundColor(GxEPD_WHITE);    // fundo das letras branco (o padrão 0 é PRETO no ePaper)
+  fontes.setFontMode(1);                     // fundo transparente por padrão
 
   carregarSetores(MOCK_SETORES);   // na etapa 2: chega pelo tópico museu/setores
 
