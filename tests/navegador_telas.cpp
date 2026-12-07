@@ -1,8 +1,12 @@
-// TESTE: navegação passiva do navegador (etapa 1, sem WiFi e sem servidor)
+// TESTE: navegação passiva do navegador (etapa 2: dados do site pelo MQTT)
 // Segue docs/ux.md: Setores (tela inicial) -> Obras do setor -> Obra (curiosidades).
-// Os dados vêm de mocks no MESMO formato JSON dos tópicos retidos do site
-// (museu/setores e museu/setores/{id}/obras). Na etapa 2, as mensagens MQTT
-// vão passar pelas mesmas funções carregarSetores() e carregarObras().
+// Os dados chegam pelos tópicos retidos do site (docs/requisitos-tecnicos.md, seção 1):
+//   museu/setores             assinado ao conectar
+//   museu/dispositivos        assinado ao conectar (acha este navegador pelo MAC)
+//   museu/setores/{id}/obras  assinado ao entrar no setor, cancelado ao voltar
+// Como são retidas, chegam logo depois do subscribe, sem pedir nada ao site.
+// Para compilar: certificados.h (o mesmo do telas_wepaper_mqtt.cpp) ao lado deste arquivo
+// e as senhas de WiFi e MQTT preenchidas só na sua cópia.
 //
 // Botão (GPIO 5):
 //   clique curto  -> próximo item / próxima curiosidade
@@ -15,6 +19,10 @@
 #include <U8g2_for_Adafruit_GFX.h>
 #include <GFButton.h>
 #include <ArduinoJson.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <MQTT.h>
+#include "certificados.h"
 
 // ===== [Luis] tela e botão =====
 GFButton botao(5);
@@ -24,49 +32,22 @@ GxEPD2_290_T94_V2 modeloTela(10, 14, 15, 16);
 GxEPD2_BW<GxEPD2_290_T94_V2, GxEPD2_290_T94_V2::HEIGHT> tela(modeloTela);
 
 
-// ===== [NOVO] mocks no formato do site (README do site, tópicos retidos) =====
-// Nomes com até 12 letras: o ePaper não quebra linha.
-const char* MOCK_SETORES = R"({"setores": [
-  {"id": 1, "nome": "Hall", "lat": -22.9801, "lng": -43.2329, "raio": 30},
-  {"id": 2, "nome": "Arte Moderna", "lat": -22.9805, "lng": -43.2335, "raio": 30},
-  {"id": 3, "nome": "Ciências", "lat": -22.9810, "lng": -43.2340, "raio": 30}
-]})";
+// ===== [etapa 2] WiFi e MQTT =====
+// Preencher só na sua cópia, nunca commitar.
+const char* WIFI_REDE    = "";
+const char* WIFI_SENHA   = "";
+const char* MQTT_USUARIO = "";
+const char* MQTT_SENHA   = "";
 
-const char* MOCK_OBRAS_SETOR_1 = R"({"obras": [
-  {"id": 1, "nome": "Maquete", "curiosidades": [
-    "Mostra o museu inteiro em miniatura: procure nela a sala onde você está agora.",
-    "Cada ala tem uma cor diferente, a mesma usada nas placas dos corredores."]},
-  {"id": 2, "nome": "Painel", "curiosidades": [
-    "Painel com os principais acontecimentos da história do museu."]}
-]})";
+WiFiClientSecure conexaoSegura;
+// shortcut: mensagem de até 4 KB (o plano pede ~4096); se um setor tiver muitas obras longas, aumente aqui.
+MQTTClient mqtt(4096);
 
-const char* MOCK_OBRAS_SETOR_2 = R"({"obras": [
-  {"id": 3, "nome": "Abaporu", "curiosidades": [
-    "Pintado por Tarsila do Amaral em 1928, como presente para Oswald de Andrade.",
-    "O nome vem do tupi e significa algo como 'homem que come gente'.",
-    "Inspirou o Manifesto Antropófago, marco do modernismo brasileiro."]},
-  {"id": 4, "nome": "Operários", "curiosidades": [
-    "Tarsila pintou o quadro em 1933, depois de uma viagem à União Soviética.",
-    "Os rostos lado a lado retratam a diversidade dos trabalhadores de São Paulo."]},
-  {"id": 5, "nome": "A Negra", "curiosidades": [
-    "Pintada por Tarsila em 1923, em Paris, é uma das primeiras obras modernistas dela."]}
-]})";
+int setorAberto = 0;     // setor cujas obras a tela quer (0 = nenhum)
+int setorAssinado = 0;   // setor cujas obras estão assinadas no broker
 
-const char* MOCK_OBRAS_SETOR_3 = R"({"obras": [
-  {"id": 6, "nome": "Pêndulo", "curiosidades": [
-    "O pêndulo de Foucault muda de direção ao longo do dia por causa da rotação da Terra.",
-    "Foi apresentado por Léon Foucault em Paris, em 1851."]},
-  {"id": 7, "nome": "Prisma", "curiosidades": [
-    "Um prisma de vidro separa a luz branca nas cores do arco-íris.",
-    "Isaac Newton usou prismas para mostrar que a luz branca é uma mistura de cores."]}
-]})";
-
-// Na etapa 2 isto vira o subscribe em museu/setores/{id}/obras.
-const char* mockObrasDoSetor(int idSetor) {
-  if (idSetor == 1) return MOCK_OBRAS_SETOR_1;
-  if (idSetor == 2) return MOCK_OBRAS_SETOR_2;
-  if (idSetor == 3) return MOCK_OBRAS_SETOR_3;
-  return R"({"obras": []})";
+String topicoObras(int idSetor) {
+  return "museu/setores/" + String(idSetor) + "/obras";
 }
 
 
@@ -78,6 +59,8 @@ const int MAX_CURIOSIDADES = 5;
 struct Setor {
   int id;
   String nome;
+  double lat, lng;   // [etapa 2] posição do setor (0 = sem posição na planta)
+  int raio;          // metros
 };
 
 struct Obra {
@@ -85,6 +68,7 @@ struct Obra {
   String nome;
   String curiosidades[MAX_CURIOSIDADES];
   int qtdCuriosidades;
+  double lat, lng;   // [etapa 2] posição da obra (ou do setor, se ela não tiver)
 };
 
 Setor setores[MAX_SETORES];
@@ -105,8 +89,31 @@ int obraMarcada = 0;
 int curiosidadeAtual = 0;
 bool precisaDesenhar = false;
 
+// [etapa 2] este navegador em museu/dispositivos, achado pelo MAC
+// shortcut: guarda só este navegador; o ESP-NOW vai precisar da lista inteira (grupo dos vizinhos).
+String meuId = "";
+String meuNome = "";    // visitante com o navegador ("" = sem empréstimo)
+String meuGrupo = "";
 
-// ===== [NOVO] leitura do JSON (mesma função para mock e, na etapa 2, para MQTT) =====
+
+// ===== [etapa 2] voltar para Setores =====
+// Não chama unsubscribe aqui: isto pode rodar dentro do callback de mensagem, onde o arduino-mqtt
+// não recomenda usar o cliente. O loop vê setorAberto = 0 e cancela a assinatura das obras.
+void voltarParaSetores() {
+  setorAberto = 0;
+  telaAtual = TELA_SETORES;
+  precisaDesenhar = true;
+}
+
+int indiceDoSetor(int id) {
+  for (int i = 0; i < qtdSetores; i++) {
+    if (setores[i].id == id) return i;
+  }
+  return -1;
+}
+
+
+// ===== [NOVO] leitura do JSON que chega pelo MQTT =====
 void carregarSetores(const String& json) {
   JsonDocument doc;
   if (deserializeJson(doc, json)) {
@@ -117,11 +124,28 @@ void carregarSetores(const String& json) {
   qtdSetores = 0;
   for (JsonObject s : doc["setores"].as<JsonArray>()) {
     if (qtdSetores >= MAX_SETORES) break;
-    setores[qtdSetores].id = s["id"] | 0;
-    setores[qtdSetores].nome = s["nome"] | "";
+    Setor& setor = setores[qtdSetores];
+    setor.id = s["id"] | 0;
+    setor.nome = s["nome"] | "";
+    setor.lat = s["lat"] | 0.0;   // null (setor sem posição) vira 0
+    setor.lng = s["lng"] | 0.0;
+    setor.raio = s["raio"] | 0;
+    Serial.printf("  setor %d %s (%.6f, %.6f), raio %d m\n",
+                  setor.id, setor.nome.c_str(), setor.lat, setor.lng, setor.raio);
     qtdSetores++;
   }
   Serial.printf("%d setores carregados\n", qtdSetores);
+
+  // a lista pode mudar de ordem: mantém marcado o setor aberto; se ele sumiu, volta (docs/ux.md)
+  if (setorAberto) {
+    int i = indiceDoSetor(setorAberto);
+    if (i >= 0) {
+      setorMarcado = i;
+    } else {
+      voltarParaSetores();
+    }
+  }
+  if (setorMarcado >= qtdSetores) setorMarcado = 0;
 }
 
 void carregarObras(const String& json) {
@@ -130,6 +154,8 @@ void carregarObras(const String& json) {
     Serial.println("JSON de obras inválido");
     return;
   }
+
+  int idMarcada = obraMarcada < qtdObras ? obras[obraMarcada].id : 0;   // para manter a mesma obra marcada
 
   qtdObras = 0;
   for (JsonObject o : doc["obras"].as<JsonArray>()) {
@@ -143,9 +169,98 @@ void carregarObras(const String& json) {
       obra.curiosidades[obra.qtdCuriosidades] = c.as<String>();
       obra.qtdCuriosidades++;
     }
+    obra.lat = o["lat"] | 0.0;
+    obra.lng = o["lng"] | 0.0;
+    Serial.printf("  obra %d %s (%.6f, %.6f), %d curiosidades\n",
+                  obra.id, obra.nome.c_str(), obra.lat, obra.lng, obra.qtdCuriosidades);
     qtdObras++;
   }
   Serial.printf("%d obras carregadas\n", qtdObras);
+
+  // a lista pode mudar: mantém a mesma obra marcada; se a obra aberta sumiu, volta (docs/ux.md)
+  obraMarcada = 0;
+  for (int i = 0; i < qtdObras; i++) {
+    if (obras[i].id == idMarcada) obraMarcada = i;
+  }
+  if (telaAtual == TELA_OBRA && (qtdObras == 0 || obras[obraMarcada].id != idMarcada)) {
+    voltarParaSetores();
+  } else if (qtdObras > 0 && curiosidadeAtual >= obras[obraMarcada].qtdCuriosidades) {
+    curiosidadeAtual = 0;
+  }
+}
+
+void carregarDispositivos(const String& json) {
+  JsonDocument doc;
+  if (deserializeJson(doc, json)) {
+    Serial.println("JSON de dispositivos inválido");
+    return;
+  }
+
+  String meuMac = WiFi.macAddress();   // AA:BB:CC:DD:EE:FF, o mesmo formato do site
+  for (JsonObject d : doc["dispositivos"].as<JsonArray>()) {
+    if (meuMac == (d["mac"] | "")) {
+      meuId = d["id"] | "";
+      meuNome = d["nome"] | "";
+      meuGrupo = d["grupo"] | "";
+      Serial.println("Sou " + meuId + ", com '" + meuNome + "' do grupo '" + meuGrupo + "'");
+      return;
+    }
+  }
+  meuId = "";
+  meuNome = "";
+  meuGrupo = "";
+  Serial.println("Meu MAC " + meuMac + " não está cadastrado em Navegadores no site");
+}
+
+
+// ===== [etapa 2] mensagens e conexão =====
+// shortcut: aplica a lista nova na hora; a regra de esperar ~20 s sem mexer no botão
+// (docs/requisitos-tecnicos.md) fica para depois.
+void recebeuMensagem(String& topico, String& conteudo) {
+  Serial.println("Recebi " + topico + " (" + String(conteudo.length()) + " bytes)");
+
+  if (topico == "museu/setores") {
+    carregarSetores(conteudo);
+    precisaDesenhar = true;
+  } else if (topico == "museu/dispositivos") {
+    carregarDispositivos(conteudo);
+  } else if (setorAberto && topico == topicoObras(setorAberto)) {
+    carregarObras(conteudo);
+    precisaDesenhar = true;
+  }
+}
+
+void conectar() {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.print("Conectando ao WiFi");
+    WiFi.begin(WIFI_REDE, WIFI_SENHA);
+    while (WiFi.status() != WL_CONNECTED) {
+      Serial.print(".");
+      delay(500);
+    }
+    Serial.println(" ok, MAC " + WiFi.macAddress());
+  }
+
+  Serial.print("Conectando ao MQTT");
+  while (!mqtt.connected()) {
+    mqtt.connect(("nav-" + WiFi.macAddress()).c_str(), MQTT_USUARIO, MQTT_SENHA);   // id único por placa
+    Serial.print(".");
+    delay(1000);
+  }
+  Serial.println(" ok");
+
+  // as retidas chegam logo depois de assinar
+  mqtt.subscribe("museu/setores");
+  mqtt.subscribe("museu/dispositivos");
+  setorAssinado = 0;   // sessão nova: o loop assina de novo as obras do setor aberto
+}
+
+// Chamado no loop: deixa assinadas só as obras do setor aberto.
+void sincronizarAssinatura() {
+  if (setorAssinado == setorAberto) return;
+  if (setorAssinado) mqtt.unsubscribe(topicoObras(setorAssinado));
+  if (setorAberto) mqtt.subscribe(topicoObras(setorAberto));   // a retida chega logo, em carregarObras()
+  setorAssinado = setorAberto;
 }
 
 
@@ -366,8 +481,9 @@ void cliqueLongo() {
   Serial.println("Clique longo");
 
   if (telaAtual == TELA_SETORES && qtdSetores > 0) {
-    // entra no setor: na etapa 2 vira o subscribe em museu/setores/{id}/obras
-    carregarObras(mockObrasDoSetor(setores[setorMarcado].id));
+    // entra no setor: o loop assina museu/setores/{id}/obras e as obras chegam logo
+    qtdObras = 0;
+    setorAberto = setores[setorMarcado].id;
     obraMarcada = 0;
     telaAtual = TELA_OBRAS;
     Serial.println("Entrou no setor " + setores[setorMarcado].nome);
@@ -388,8 +504,7 @@ void cliqueDuplo() {
     telaAtual = TELA_OBRAS;      // volta com a mesma obra marcada
     precisaDesenhar = true;
   } else if (telaAtual == TELA_OBRAS) {
-    telaAtual = TELA_SETORES;    // volta com o mesmo setor marcado
-    precisaDesenhar = true;
+    voltarParaSetores();         // volta com o mesmo setor marcado
   }
   // na tela Setores o clique duplo não faz nada
 }
@@ -435,7 +550,7 @@ void verificarCliqueCurto() {
 void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 3000) {}
-  Serial.println("Navegador: telas passivas (etapa 1, dados de exemplo)");
+  Serial.println("Navegador: telas passivas (etapa 2, dados pelo MQTT)");
 
   tela.init();
   tela.setRotation(3);
@@ -447,7 +562,10 @@ void setup() {
   fontes.setBackgroundColor(GxEPD_WHITE);    // fundo das letras branco (o padrão 0 é PRETO no ePaper)
   fontes.setFontMode(1);                     // fundo transparente por padrão
 
-  carregarSetores(MOCK_SETORES);   // na etapa 2: chega pelo tópico museu/setores
+  conexaoSegura.setCACert(certificado1);
+  mqtt.begin("mqtt.janks.dev.br", 8883, conexaoSegura);
+  mqtt.onMessage(recebeuMensagem);
+  conectar();                      // os setores chegam pelo tópico retido museu/setores
 
   botao.setPressHandler(botaoPressionado);
   botao.setReleaseHandler(botaoSolto);
@@ -457,6 +575,10 @@ void setup() {
 }
 
 void loop() {
+  if (!mqtt.connected()) conectar();
+  mqtt.loop();
+  sincronizarAssinatura();
+
   botao.process();
   verificarCliqueCurto();
 
