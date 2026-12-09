@@ -4,6 +4,9 @@
 // como no tests/test_aviso_localizacao_epaper.cpp; mostra os setores dentro do raio, do mais perto ao mais longe).
 // Teste parado: publicar {"lat": .., "lng": ..} em museu/posicao-teste troca a posição do Google por essa;
 // mensagem vazia volta a usar o Google.
+// Alertas (docs/ux.md): tela/4 com {"tela": 1, "nome", "distancia"} (evento perto) ou
+// {"tela": 2, "nome", "minutos"} (encerrando) aparece por cima de qualquer tela; qualquer clique fecha
+// e volta para onde estava. Desenho das telas 1 e 2 do Luis (tests/telas_wepaper_mqtt.cpp).
 // Os dados chegam pelos tópicos retidos do site (docs/requisitos-tecnicos.md, seção 1):
 //   museu/setores             assinado ao conectar
 //   museu/dispositivos        assinado ao conectar (acha este navegador pelo MAC)
@@ -102,6 +105,12 @@ bool precisaDesenhar = false;
 String meuId = "";
 String meuNome = "";    // visitante com o navegador ("" = sem empréstimo)
 String meuGrupo = "";
+
+// [Alertas] alerta aberto por cima da navegação (0 = nenhum, 1 = evento perto, 2 = encerrando)
+// shortcut: um alerta novo substitui o aberto; fila e cooldown do docs/ux.md ficam para depois.
+int alerta = 0;
+String alertaNome = "";
+int alertaValor = 0;   // metros (alerta 1) ou minutos (alerta 2)
 
 // [Menu] setores que aparecem na tela, como índices de setores[], na ordem mostrada
 bool soProximos = false;   // escolheu "Setores próximos" no menu
@@ -280,6 +289,16 @@ void recebeuMensagem(String& topico, String& conteudo) {
     precisaDesenhar = true;
   } else if (topico == "museu/dispositivos") {
     carregarDispositivos(conteudo);
+  } else if (topico == "tela/4") {
+    JsonDocument doc;
+    if (deserializeJson(doc, conteudo)) return;
+    int t = doc["tela"] | 0;
+    if (t == 1 || t == 2) {
+      alerta = t;
+      alertaNome = doc["nome"] | "";
+      alertaValor = t == 1 ? (doc["distancia"] | 0) : (doc["minutos"] | 0);
+      precisaDesenhar = true;
+    }
   } else if (topico == "museu/posicao-teste") {
     JsonDocument doc;
     posicaoSimulada = conteudo.length() > 0 && !deserializeJson(doc, conteudo);
@@ -321,6 +340,7 @@ void conectar() {
   mqtt.subscribe("museu/setores");
   mqtt.subscribe("museu/dispositivos");
   mqtt.subscribe("museu/posicao-teste");
+  mqtt.subscribe("tela/4");   // alertas
   setorAssinado = 0;   // sessão nova: o loop assina de novo as obras do setor aberto
 }
 
@@ -608,7 +628,77 @@ void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
   tela.display(true);
 }
 
+// ===== [Luis] alertas: telas 1 e 2 do telas_wepaper_mqtt.cpp =====
+void desenharIconeMuseu() {
+  tela.fillTriangle(55, 22, 20, 49, 55, 48, GxEPD_BLACK);
+  tela.fillTriangle(55, 22, 90, 49, 55, 48, GxEPD_BLACK);
+  tela.fillRect(20, 48, 71, 2, GxEPD_BLACK);
+  tela.fillRect(20, 52, 70, 6, GxEPD_BLACK);
+  tela.fillRect(30, 60, 10, 25, GxEPD_BLACK);
+  tela.fillRect(50, 60, 10, 25, GxEPD_BLACK);
+  tela.fillRect(70, 60, 10, 25, GxEPD_BLACK);
+  tela.fillRect(20, 88, 70, 5, GxEPD_BLACK);
+  tela.fillRect(20, 95, 70, 4, GxEPD_BLACK);
+}
+
+void escreverLinha(int y, String texto) {
+  fontes.setFont( u8g2_font_helvB10_te );
+  fontes.setFontMode(1);
+  fontes.setCursor(110, y);
+  fontes.print(texto);
+}
+
+String textoDistancia(int metros) {
+  if (metros >= 1000) {
+    String km = String(metros / 1000.0, 1);
+    km.replace(".", ",");
+    return km + " km";
+  }
+  if (metros == 1) {
+    return "1 metro";
+  }
+  return String(metros) + " metros";
+}
+
+String textoMinutos(int quantos) {
+  if (quantos == 1) {
+    return "1 minuto";
+  }
+  return String(quantos) + " minutos";
+}
+
+void telaAlerta() {
+  tela.fillScreen(GxEPD_WHITE);
+  desenharMoldura();
+  desenharIconeMuseu();
+  if (alerta == 1) {   // evento perto
+    escreverLinha(48, alertaNome);
+    escreverLinha(68, "está a " + textoDistancia(alertaValor));
+    escreverLinha(88, "de você.");
+  } else {             // encerrando
+    escreverLinha(36, alertaNome);
+    escreverLinha(55, "encerra em " + textoMinutos(alertaValor));
+    escreverLinha(74, "Visite enquanto");
+    escreverLinha(93, "há tempo!");
+  }
+  escreverDica(110, "Clique: fechar");
+  tela.display(true);
+}
+
+// qualquer gesto com um alerta aberto só fecha o alerta e volta para a tela de antes
+bool fecharAlerta() {
+  if (!alerta) return false;
+  alerta = 0;
+  precisaDesenhar = true;
+  Serial.println("Alerta fechado");
+  return true;
+}
+
 void desenharTelaAtual() {
+  if (alerta) {
+    telaAlerta();
+    return;
+  }
   if (telaAtual == TELA_MENU)    telaMenu();
   if (telaAtual == TELA_SETORES) telaSetores();
   if (telaAtual == TELA_OBRAS)   telaObras();
@@ -618,6 +708,7 @@ void desenharTelaAtual() {
 
 // ===== [NOVO] o que cada gesto faz em cada tela =====
 void cliqueCurto() {
+  if (fecharAlerta()) return;
   Serial.println("Clique curto");
 
   if (telaAtual == TELA_MENU) {
@@ -636,6 +727,7 @@ void cliqueCurto() {
 }
 
 void cliqueLongo() {
+  if (fecharAlerta()) return;
   Serial.println("Clique longo");
 
   if (telaAtual == TELA_MENU) {
@@ -662,6 +754,7 @@ void cliqueLongo() {
 }
 
 void cliqueDuplo() {
+  if (fecharAlerta()) return;
   Serial.println("Clique duplo");
 
   if (telaAtual == TELA_OBRA) {
