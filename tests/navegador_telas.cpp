@@ -435,16 +435,6 @@ void desenharMoldura() {
   tela.drawRect(6, 6, 284, 116, GxEPD_BLACK);
 }
 
-// Manda o desenho para a tela. Trocou de tela: atualização completa (pisca ~2 s, mas limpa sobras de
-// atualizações rápidas que falharam); mesma tela (mover na lista, outra curiosidade): atualização rápida.
-int telaDesenhada = -1;
-
-void mostrar() {
-  int qual = alerta ? 10 + alerta : telaAtual;
-  tela.display(qual == telaDesenhada);   // true = rápida (parcial), false = completa
-  telaDesenhada = qual;
-}
-
 // Dica pequena no rodapé, dizendo o que o botão faz
 void escreverDica(int x, String texto) {
   fontes.setFont( u8g2_font_helvR08_te );
@@ -589,7 +579,7 @@ void quebrarTexto(String texto) {
 void telaMenu() {
   desenharMenu("Menu:", opcaoMenu);
   escreverDica(20, "Cima/baixo: escolher    Clique: entrar");
-  mostrar();
+  tela.display(true);
 }
 
 void telaSetores() {
@@ -597,13 +587,13 @@ void telaSetores() {
   if (soProximos) titulo = achouProximos ? "Setores próximos:" : "Nenhum perto. Todos:";
   desenharMenu(titulo, setorMarcado);
   escreverDica(20, "Cima/baixo   Clique: entrar   2 cliques: menu");
-  mostrar();
+  tela.display(true);
 }
 
 void telaObras() {
   desenharMenu(setores[indiceDoSetor(setorAberto)].nome + ":", obraMarcada);
   escreverDica(20, "Cima/baixo   Clique: abrir   2 cliques: voltar");
-  mostrar();
+  tela.display(true);
 }
 
 void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
@@ -638,7 +628,7 @@ void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
     posicao = " (" + String(curiosidadeAtual + 1) + "/" + String(obra.qtdCuriosidades) + ")";
   }
   escreverDica(16, "Cima/baixo: curiosidade" + posicao + "    2 cliques: voltar");
-  mostrar();
+  tela.display(true);
 }
 
 // ===== [Luis] alertas: telas 1 e 2 do telas_wepaper_mqtt.cpp =====
@@ -695,7 +685,7 @@ void telaAlerta() {
     escreverLinha(93, "há tempo!");
   }
   escreverDica(110, "Clique: fechar");
-  mostrar();
+  tela.display(true);
 }
 
 // qualquer gesto com um alerta aberto só fecha o alerta e volta para a tela de antes
