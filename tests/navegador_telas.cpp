@@ -813,9 +813,6 @@ void setup() {
   while (!Serial && millis() < 3000) {}
   Serial.println("Navegador: telas passivas (etapa 2, dados pelo MQTT)");
 
-  // SPI da tela a 1 MHz (o padrão do GxEPD2 é 4 MHz): com fios longos na protoboard e o WiFi ligado,
-  // 4 MHz perdia bytes e a imagem saía duplicada e deslocada. A tela só fica uns ms mais lenta.
-  tela.epd2.selectSPI(SPI, SPISettings(1000000, MSBFIRST, SPI_MODE0));
   tela.init();
   tela.setRotation(3);
   tela.fillScreen(GxEPD_WHITE);
