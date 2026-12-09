@@ -15,10 +15,11 @@
 // Para compilar: certificados.h (o mesmo do telas_wepaper_mqtt.cpp) ao lado deste arquivo
 // e as senhas de WiFi, MQTT e a chave do Google preenchidas só na sua cópia.
 //
-// Botão (GPIO 5):
-//   clique curto  -> próximo item / próxima curiosidade
-//   segurar 1 s   -> escolher no menu / entrar no setor / abrir a obra
+// Joystick (botões do kit): cima (GPIO 1) / baixo (GPIO 2) -> item ou curiosidade anterior / próxima
+// Botão do meio (GPIO 5):
+//   um clique     -> escolher no menu / entrar no setor / abrir a obra
 //   dois cliques  -> voltar uma tela
+// Com um alerta aberto, qualquer um deles fecha o alerta.
 
 // ===== includes =====
 #include <Arduino.h>
@@ -34,6 +35,8 @@
 
 // ===== [Luis] tela e botão =====
 GFButton botao(5);
+GFButton cima(1);
+GFButton baixo(2);
 
 U8G2_FOR_ADAFRUIT_GFX fontes;
 GxEPD2_290_T94_V2 modeloTela(10, 14, 15, 16);
@@ -432,6 +435,16 @@ void desenharMoldura() {
   tela.drawRect(6, 6, 284, 116, GxEPD_BLACK);
 }
 
+// Manda o desenho para a tela. Trocou de tela: atualização completa (pisca ~2 s, mas limpa sobras de
+// atualizações rápidas que falharam); mesma tela (mover na lista, outra curiosidade): atualização rápida.
+int telaDesenhada = -1;
+
+void mostrar() {
+  int qual = alerta ? 10 + alerta : telaAtual;
+  tela.display(qual == telaDesenhada);   // true = rápida (parcial), false = completa
+  telaDesenhada = qual;
+}
+
 // Dica pequena no rodapé, dizendo o que o botão faz
 void escreverDica(int x, String texto) {
   fontes.setFont( u8g2_font_helvR08_te );
@@ -575,22 +588,22 @@ void quebrarTexto(String texto) {
 // ===== [NOVO] as telas de navegação (docs/ux.md) =====
 void telaMenu() {
   desenharMenu("Menu:", opcaoMenu);
-  escreverDica(20, "Clique: próximo    Segure: entrar");
-  tela.display(true);
+  escreverDica(20, "Cima/baixo: escolher    Clique: entrar");
+  mostrar();
 }
 
 void telaSetores() {
   String titulo = "Setores:";
   if (soProximos) titulo = achouProximos ? "Setores próximos:" : "Nenhum perto. Todos:";
   desenharMenu(titulo, setorMarcado);
-  escreverDica(20, "Clique: próx   Segure: entrar   2 cliques: menu");
-  tela.display(true);
+  escreverDica(20, "Cima/baixo   Clique: entrar   2 cliques: menu");
+  mostrar();
 }
 
 void telaObras() {
   desenharMenu(setores[indiceDoSetor(setorAberto)].nome + ":", obraMarcada);
-  escreverDica(20, "Clique: próx   Segure: abrir   2 cliques: voltar");
-  tela.display(true);
+  escreverDica(20, "Cima/baixo   Clique: abrir   2 cliques: voltar");
+  mostrar();
 }
 
 void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
@@ -624,8 +637,8 @@ void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
   if (obra.qtdCuriosidades > 1) {
     posicao = " (" + String(curiosidadeAtual + 1) + "/" + String(obra.qtdCuriosidades) + ")";
   }
-  escreverDica(16, "Clique: próxima" + posicao + "    2 cliques: voltar");
-  tela.display(true);
+  escreverDica(16, "Cima/baixo: curiosidade" + posicao + "    2 cliques: voltar");
+  mostrar();
 }
 
 // ===== [Luis] alertas: telas 1 e 2 do telas_wepaper_mqtt.cpp =====
@@ -682,7 +695,7 @@ void telaAlerta() {
     escreverLinha(93, "há tempo!");
   }
   escreverDica(110, "Clique: fechar");
-  tela.display(true);
+  mostrar();
 }
 
 // qualquer gesto com um alerta aberto só fecha o alerta e volta para a tela de antes
@@ -707,28 +720,27 @@ void desenharTelaAtual() {
 
 
 // ===== [NOVO] o que cada gesto faz em cada tela =====
-void cliqueCurto() {
+// cima/baixo: passo -1 ou +1 na lista (ou nas curiosidades), dando a volta
+void mover(int passo) {
   if (fecharAlerta()) return;
-  Serial.println("Clique curto");
-
-  if (telaAtual == TELA_MENU) {
-    opcaoMenu = (opcaoMenu + 1) % 2;
-  } else if (telaAtual == TELA_SETORES && qtdVisiveis > 0) {
-    setorMarcado = (setorMarcado + 1) % qtdVisiveis;
-  } else if (telaAtual == TELA_OBRAS && qtdObras > 0) {
-    obraMarcada = (obraMarcada + 1) % qtdObras;
-  } else if (telaAtual == TELA_OBRA) {
-    int total = obras[obraMarcada].qtdCuriosidades;
-    if (total > 0) {
-      curiosidadeAtual = (curiosidadeAtual + 1) % total;
-    }
-  }
+  int total = 0;
+  int* marcado = nullptr;
+  if (telaAtual == TELA_MENU)    { total = 2;           marcado = &opcaoMenu; }
+  if (telaAtual == TELA_SETORES) { total = qtdVisiveis; marcado = &setorMarcado; }
+  if (telaAtual == TELA_OBRAS)   { total = qtdObras;    marcado = &obraMarcada; }
+  if (telaAtual == TELA_OBRA)    { total = obras[obraMarcada].qtdCuriosidades; marcado = &curiosidadeAtual; }
+  if (total == 0) return;
+  *marcado = (*marcado + passo + total) % total;
+  Serial.printf("%s: item %d de %d\n", passo < 0 ? "Cima" : "Baixo", *marcado + 1, total);
   precisaDesenhar = true;
 }
 
-void cliqueLongo() {
+void apertouCima(GFButton& b)  { mover(-1); }
+void apertouBaixo(GFButton& b) { mover(+1); }
+
+void cliqueSimples() {
   if (fecharAlerta()) return;
-  Serial.println("Clique longo");
+  Serial.println("Clique");
 
   if (telaAtual == TELA_MENU) {
     soProximos = (opcaoMenu == 1);
@@ -750,7 +762,7 @@ void cliqueLongo() {
     Serial.println("Abriu a obra " + obras[obraMarcada].nome);
     precisaDesenhar = true;
   }
-  // na tela Obra o clique longo não faz nada
+  // na tela Obra o clique não faz nada
 }
 
 void cliqueDuplo() {
@@ -769,25 +781,15 @@ void cliqueDuplo() {
 }
 
 
-// ===== [NOVO] detecção de curto / longo / duplo em cima dos eventos da GFButton =====
-const unsigned long TEMPO_LONGO_MS = 1000;   // segurar mais que isso = clique longo
+// ===== [NOVO] clique simples / duplo em cima dos eventos da GFButton =====
 const unsigned long JANELA_DUPLO_MS = 400;   // segundo clique dentro disso = clique duplo
 
-unsigned long instantePressionou = 0;
 unsigned long instanteUltimoClique = 0;
-bool cliquePendente = false;   // um clique curto esperando para ver se vira duplo
-
-void botaoPressionado(GFButton& botaoDoEvento) {
-  instantePressionou = millis();
-}
+bool cliquePendente = false;   // um clique esperando para ver se vira duplo
 
 void botaoSolto(GFButton& botaoDoEvento) {
   unsigned long agora = millis();
-
-  if (agora - instantePressionou > TEMPO_LONGO_MS) {
-    cliquePendente = false;
-    cliqueLongo();
-  } else if (cliquePendente && agora - instanteUltimoClique < JANELA_DUPLO_MS) {
+  if (cliquePendente && agora - instanteUltimoClique < JANELA_DUPLO_MS) {
     cliquePendente = false;
     cliqueDuplo();
   } else {
@@ -796,11 +798,11 @@ void botaoSolto(GFButton& botaoDoEvento) {
   }
 }
 
-// chamado no loop: confirma o clique curto quando não veio o segundo clique
-void verificarCliqueCurto() {
+// chamado no loop: confirma o clique simples quando não veio o segundo clique
+void verificarClique() {
   if (cliquePendente && millis() - instanteUltimoClique >= JANELA_DUPLO_MS) {
     cliquePendente = false;
-    cliqueCurto();
+    cliqueSimples();
   }
 }
 
@@ -811,6 +813,9 @@ void setup() {
   while (!Serial && millis() < 3000) {}
   Serial.println("Navegador: telas passivas (etapa 2, dados pelo MQTT)");
 
+  // SPI da tela a 1 MHz (o padrão do GxEPD2 é 4 MHz): com fios longos na protoboard e o WiFi ligado,
+  // 4 MHz perdia bytes e a imagem saía duplicada e deslocada. A tela só fica uns ms mais lenta.
+  tela.epd2.selectSPI(SPI, SPISettings(1000000, MSBFIRST, SPI_MODE0));
   tela.init();
   tela.setRotation(3);
   tela.fillScreen(GxEPD_WHITE);
@@ -826,8 +831,9 @@ void setup() {
   mqtt.onMessage(recebeuMensagem);
   conectar();                      // os setores chegam pelo tópico retido museu/setores
 
-  botao.setPressHandler(botaoPressionado);
   botao.setReleaseHandler(botaoSolto);
+  cima.setPressHandler(apertouCima);
+  baixo.setPressHandler(apertouBaixo);
 
   telaAtual = TELA_MENU;           // tela inicial
   precisaDesenhar = true;
@@ -839,7 +845,9 @@ void loop() {
   sincronizarAssinatura();
 
   botao.process();
-  verificarCliqueCurto();
+  cima.process();
+  baixo.process();
+  verificarClique();
 
   if (precisaDesenhar) {
     precisaDesenhar = false;
