@@ -582,7 +582,59 @@ void telaMenu() {
   tela.display(true);
 }
 
+// [Mapa] Setores próximos como mini mapa: as bordas da área são os extremos dos pontos (este ESP e os
+// setores próximos). Quadrado = setor (preenchido = marcado), círculo vazado = este navegador.
+const int MAPA_X = 26, MAPA_Y = 32, MAPA_L = 244, MAPA_A = 62;   // embaixo sobra espaço para os nomes
+double mapaK, mapaMinX, mapaMaxY, mapaEscala;
+int mapaOffX, mapaOffY;
+int mapaX(double lng) { return mapaOffX + (int) ((lng * mapaK - mapaMinX) * mapaEscala); }
+int mapaY(double lat) { return mapaOffY + (int) ((mapaMaxY - lat) * mapaEscala); }   // norte em cima
+
+void desenharMapa() {
+  mapaK = cos(radians(minhaLat));   // 1 grau de longitude encolhe longe do equador
+  double minX = minhaLng * mapaK, maxX = minX, minY = minhaLat, maxY = minY;
+  for (int v = 0; v < qtdVisiveis; v++) {
+    Setor& s = setores[visiveis[v]];
+    minX = fmin(minX, s.lng * mapaK);  maxX = fmax(maxX, s.lng * mapaK);
+    minY = fmin(minY, s.lat);          maxY = fmax(maxY, s.lat);
+  }
+  const double MINIMO = 20 / 111320.0;   // 20 m em graus: pontos juntos não dividem por zero
+  double larg = fmax(maxX - minX, MINIMO), alt = fmax(maxY - minY, MINIMO);
+  mapaEscala = fmin(MAPA_L / larg, MAPA_A / alt);   // mesma escala nos dois eixos
+  mapaMinX = minX - (larg - (maxX - minX)) / 2;     // centraliza quando o lado é o mínimo
+  mapaMaxY = maxY + (alt - (maxY - minY)) / 2;
+  mapaOffX = MAPA_X + (MAPA_L - larg * mapaEscala) / 2;
+  mapaOffY = MAPA_Y + (MAPA_A - alt * mapaEscala) / 2;
+
+  for (int v = 0; v < qtdVisiveis; v++) {
+    Setor& s = setores[visiveis[v]];
+    int x = mapaX(s.lng), y = mapaY(s.lat);
+    if (v == setorMarcado) tela.fillRect(x - 4, y - 4, 9, 9, GxEPD_BLACK);
+    else tela.drawRect(x - 4, y - 4, 9, 9, GxEPD_BLACK);
+    // nome embaixo do quadrado, sem sair da moldura
+    fontes.setFont( u8g2_font_5x7_tf );
+    int w = fontes.getUTF8Width(s.nome.c_str());
+    fontes.setCursor(constrain(x - w / 2, 10, 286 - w), y + 13);
+    fontes.print(s.nome);
+  }
+  tela.drawCircle(mapaX(minhaLng), mapaY(minhaLat), 6, GxEPD_BLACK);
+}
+
 void telaSetores() {
+  if (soProximos && achouProximos) {
+    int s = visiveis[setorMarcado];
+    tela.fillScreen(GxEPD_WHITE);
+    desenharMoldura();
+    fontes.setFont( u8g2_font_helvB08_te );
+    fontes.setFontMode(1);
+    fontes.setCursor(14, 18);
+    fontes.print(setores[s].nome + "  " + String((int) distanciaAte(s)) + " m");
+    tela.drawLine(10, 22, 286, 22, GxEPD_BLACK);
+    desenharMapa();
+    escreverDica(20, "Cima/baixo   Clique: entrar   2 cliques: menu");
+    tela.display(true);
+    return;
+  }
   String titulo = "Setores:";
   if (soProximos) titulo = achouProximos ? "Setores próximos:" : "Nenhum perto. Todos:";
   desenharMenu(titulo, setorMarcado);
