@@ -1,16 +1,20 @@
 // TESTE: navegação passiva do navegador (etapa 2: dados do site pelo MQTT)
-// Segue docs/ux.md: Setores (tela inicial) -> Obras do setor -> Obra (curiosidades).
+// Segue docs/ux.md: Menu (tela inicial) -> Setores -> Obras do setor -> Obra (curiosidades).
+// Menu: "Todos os setores" ou "Setores próximos" (posição pelo WiFi + API do Google,
+// como no tests/test_aviso_localizacao_epaper.cpp; mostra os setores dentro do raio, do mais perto ao mais longe).
+// Teste parado: publicar {"lat": .., "lng": ..} em museu/posicao-teste troca a posição do Google por essa;
+// mensagem vazia volta a usar o Google.
 // Os dados chegam pelos tópicos retidos do site (docs/requisitos-tecnicos.md, seção 1):
 //   museu/setores             assinado ao conectar
 //   museu/dispositivos        assinado ao conectar (acha este navegador pelo MAC)
 //   museu/setores/{id}/obras  assinado ao entrar no setor, cancelado ao voltar
 // Como são retidas, chegam logo depois do subscribe, sem pedir nada ao site.
 // Para compilar: certificados.h (o mesmo do telas_wepaper_mqtt.cpp) ao lado deste arquivo
-// e as senhas de WiFi e MQTT preenchidas só na sua cópia.
+// e as senhas de WiFi, MQTT e a chave do Google preenchidas só na sua cópia.
 //
 // Botão (GPIO 5):
 //   clique curto  -> próximo item / próxima curiosidade
-//   segurar 1 s   -> entrar no setor / abrir a obra
+//   segurar 1 s   -> escolher no menu / entrar no setor / abrir a obra
 //   dois cliques  -> voltar uma tela
 
 // ===== includes =====
@@ -22,6 +26,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <MQTT.h>
+#include <HTTPClient.h>
 #include "certificados.h"
 
 // ===== [Luis] tela e botão =====
@@ -38,6 +43,7 @@ const char* WIFI_REDE    = "";
 const char* WIFI_SENHA   = "";
 const char* MQTT_USUARIO = "";
 const char* MQTT_SENHA   = "";
+const char* GOOGLE_API_KEY = "";
 
 WiFiClientSecure conexaoSegura;
 // shortcut: mensagem de até 4 KB (o plano pede ~4096); se um setor tiver muitas obras longas, aumente aqui.
@@ -82,9 +88,11 @@ int qtdObras = 0;
 const int TELA_SETORES = 0;
 const int TELA_OBRAS   = 1;
 const int TELA_OBRA    = 2;
+const int TELA_MENU    = 3;
 
-int telaAtual = TELA_SETORES;
-int setorMarcado = 0;
+int telaAtual = TELA_MENU;
+int opcaoMenu = 0;       // 0 = Todos os setores, 1 = Setores próximos
+int setorMarcado = 0;    // posição em visiveis[]
 int obraMarcada = 0;
 int curiosidadeAtual = 0;
 bool precisaDesenhar = false;
@@ -94,6 +102,15 @@ bool precisaDesenhar = false;
 String meuId = "";
 String meuNome = "";    // visitante com o navegador ("" = sem empréstimo)
 String meuGrupo = "";
+
+// [Menu] setores que aparecem na tela, como índices de setores[], na ordem mostrada
+bool soProximos = false;   // escolheu "Setores próximos" no menu
+bool achouProximos = false;
+double minhaLat = 0, minhaLng = 0;   // posição pelo Google (0 = desconhecida)
+// shortcut: posição simulada só para testar parado; vale para todos os navegadores que assinam o tópico.
+bool posicaoSimulada = false;
+int visiveis[MAX_SETORES];
+int qtdVisiveis = 0;
 
 
 // ===== [etapa 2] voltar para Setores =====
@@ -112,9 +129,55 @@ int indiceDoSetor(int id) {
   return -1;
 }
 
+int idMarcado() {
+  return qtdVisiveis > 0 ? setores[visiveis[setorMarcado]].id : 0;
+}
+
+// [Aviv] distância entre dois pontos (fórmula de Haversine), em metros
+double distanciaMetros(double lat1, double lng1, double lat2, double lng2) {
+  const double RAIO_TERRA = 6371000.0;
+  double dLat = radians(lat2 - lat1);
+  double dLng = radians(lng2 - lng1);
+  double a = sin(dLat / 2) * sin(dLat / 2) +
+             cos(radians(lat1)) * cos(radians(lat2)) * sin(dLng / 2) * sin(dLng / 2);
+  return 2 * RAIO_TERRA * atan2(sqrt(a), sqrt(1 - a));
+}
+
+double distanciaAte(int i) {
+  return distanciaMetros(minhaLat, minhaLng, setores[i].lat, setores[i].lng);
+}
+
+// [Menu] monta visiveis[]: todos os setores, ou só os que estão dentro do raio, do mais perto ao mais
+// longe (docs/ux.md). Sem posição ou sem nenhum setor no raio, mostra todos.
+void montarLista(int idParaMarcar) {
+  qtdVisiveis = 0;
+  if (soProximos && minhaLat != 0) {
+    for (int i = 0; i < qtdSetores; i++) {
+      if (setores[i].lat == 0 || distanciaAte(i) > setores[i].raio) continue;
+      int j = qtdVisiveis++;
+      while (j > 0 && distanciaAte(visiveis[j - 1]) > distanciaAte(i)) {   // insere em ordem
+        visiveis[j] = visiveis[j - 1];
+        j--;
+      }
+      visiveis[j] = i;
+    }
+  }
+  achouProximos = qtdVisiveis > 0;
+  if (!achouProximos) {
+    for (int i = 0; i < qtdSetores; i++) visiveis[i] = i;
+    qtdVisiveis = qtdSetores;
+  }
+
+  setorMarcado = 0;   // mantém marcado o mesmo setor, se ele continua na lista
+  for (int k = 0; k < qtdVisiveis; k++) {
+    if (setores[visiveis[k]].id == idParaMarcar) setorMarcado = k;
+  }
+}
+
 
 // ===== [NOVO] leitura do JSON que chega pelo MQTT =====
 void carregarSetores(const String& json) {
+  int marcadoAntes = idMarcado();
   JsonDocument doc;
   if (deserializeJson(doc, json)) {
     Serial.println("JSON de setores inválido");
@@ -136,16 +199,9 @@ void carregarSetores(const String& json) {
   }
   Serial.printf("%d setores carregados\n", qtdSetores);
 
-  // a lista pode mudar de ordem: mantém marcado o setor aberto; se ele sumiu, volta (docs/ux.md)
-  if (setorAberto) {
-    int i = indiceDoSetor(setorAberto);
-    if (i >= 0) {
-      setorMarcado = i;
-    } else {
-      voltarParaSetores();
-    }
-  }
-  if (setorMarcado >= qtdSetores) setorMarcado = 0;
+  // a lista pode mudar de ordem: mantém marcado o mesmo setor; se o setor aberto sumiu, volta (docs/ux.md)
+  if (setorAberto && indiceDoSetor(setorAberto) < 0) voltarParaSetores();
+  montarLista(marcadoAntes);
 }
 
 void carregarObras(const String& json) {
@@ -224,6 +280,18 @@ void recebeuMensagem(String& topico, String& conteudo) {
     precisaDesenhar = true;
   } else if (topico == "museu/dispositivos") {
     carregarDispositivos(conteudo);
+  } else if (topico == "museu/posicao-teste") {
+    JsonDocument doc;
+    posicaoSimulada = conteudo.length() > 0 && !deserializeJson(doc, conteudo);
+    if (posicaoSimulada) {
+      minhaLat = doc["lat"] | 0.0;
+      minhaLng = doc["lng"] | 0.0;
+      Serial.printf("Posição simulada: (%.6f, %.6f)\n", minhaLat, minhaLng);
+    } else {
+      Serial.println("Sem posição simulada: volta a usar o Google");
+    }
+    montarLista(idMarcado());   // a lista de próximos muda na hora
+    precisaDesenhar = true;
   } else if (setorAberto && topico == topicoObras(setorAberto)) {
     carregarObras(conteudo);
     precisaDesenhar = true;
@@ -252,6 +320,7 @@ void conectar() {
   // as retidas chegam logo depois de assinar
   mqtt.subscribe("museu/setores");
   mqtt.subscribe("museu/dispositivos");
+  mqtt.subscribe("museu/posicao-teste");
   setorAssinado = 0;   // sessão nova: o loop assina de novo as obras do setor aberto
 }
 
@@ -261,6 +330,78 @@ void sincronizarAssinatura() {
   if (setorAssinado) mqtt.unsubscribe(topicoObras(setorAssinado));
   if (setorAberto) mqtt.subscribe(topicoObras(setorAberto));   // a retida chega logo, em carregarObras()
   setorAssinado = setorAberto;
+}
+
+
+// ===== [Aviv] localização via WiFi + API do Google =====
+bool montarBodyGoogle(String& body) {
+  int n = WiFi.scanNetworks();
+  if (n <= 0) {
+    Serial.println("Nenhuma rede encontrada");
+    return false;
+  }
+
+  JsonDocument envio;
+  envio["considerIp"] = false;
+  JsonArray redes = envio["wifiAccessPoints"].to<JsonArray>();
+
+  for (int i = 0; i < n && i < 15; i++) {
+    JsonObject rede = redes.add<JsonObject>();
+    rede["macAddress"]     = WiFi.BSSIDstr(i);
+    rede["signalStrength"] = WiFi.RSSI(i);
+    rede["channel"]        = WiFi.channel(i);
+  }
+  WiFi.scanDelete();
+
+  serializeJson(envio, body);
+  return true;
+}
+
+bool consultarGoogle(const String& body, double& lat, double& lng, float& accuracy) {
+  WiFiClientSecure client;
+  client.setInsecure();   // shortcut: sem certificado do Google; pôr o GTS Root R1 no certificados.h se for para produção
+
+  HTTPClient http;
+  http.begin(client, String("https://www.googleapis.com/geolocation/v1/geolocate?key=") + GOOGLE_API_KEY);
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(10000);
+  int code = http.POST(body);
+  String resposta = http.getString();
+  http.end();
+
+  Serial.printf("HTTP %d\n", code);
+  if (code != 200) {
+    Serial.println("Erro: " + resposta);
+    return false;
+  }
+
+  JsonDocument retorno;
+  if (deserializeJson(retorno, resposta)) {
+    Serial.println("Resposta inválida");
+    return false;
+  }
+
+  lat = retorno["location"]["lat"];
+  lng = retorno["location"]["lng"];
+  accuracy = retorno["accuracy"];
+  return true;
+}
+
+// [Menu] pergunta ao Google onde estamos; se falhar, fica com a posição anterior.
+// shortcut: só ao escolher "Setores próximos" (leva uns 3 s); atualizar de tempos em tempos fica para depois.
+void atualizarPosicao() {
+  if (posicaoSimulada) {
+    Serial.printf("Usando a posição simulada (%.6f, %.6f)\n", minhaLat, minhaLng);
+    return;
+  }
+  String body;
+  double lat, lng;
+  float precisao;
+  if (montarBodyGoogle(body) && consultarGoogle(body, lat, lng, precisao)) {
+    minhaLat = lat;
+    minhaLng = lng;
+    Serial.printf("Estou em (%.6f, %.6f), precisão %.0f m\n", lat, lng, precisao);
+  }
 }
 
 
@@ -290,12 +431,18 @@ void desenharSetaBaixo(int y) {
 
 // ===== [Luis, adaptado] menu com rolagem (Setores e Obras do setor) =====
 int qtdItens() {
-  if (telaAtual == TELA_SETORES) return qtdSetores;
+  if (telaAtual == TELA_MENU) return 2;
+  if (telaAtual == TELA_SETORES) return qtdVisiveis;
   return qtdObras;
 }
 
 String textoItem(int i) {
-  if (telaAtual == TELA_SETORES) return setores[i].nome;
+  if (telaAtual == TELA_MENU) return i == 0 ? "Todos os setores" : "Setores próximos";
+  if (telaAtual == TELA_SETORES) {
+    int s = visiveis[i];
+    if (achouProximos) return setores[s].nome + "  " + String((int) distanciaAte(s)) + " m";
+    return setores[s].nome;
+  }
   return obras[i].nome;
 }
 
@@ -405,15 +552,23 @@ void quebrarTexto(String texto) {
 }
 
 
-// ===== [NOVO] as três telas de navegação (docs/ux.md) =====
-void telaSetores() {
-  desenharMenu("Setores:", setorMarcado);
+// ===== [NOVO] as telas de navegação (docs/ux.md) =====
+void telaMenu() {
+  desenharMenu("Menu:", opcaoMenu);
   escreverDica(20, "Clique: próximo    Segure: entrar");
   tela.display(true);
 }
 
+void telaSetores() {
+  String titulo = "Setores:";
+  if (soProximos) titulo = achouProximos ? "Setores próximos:" : "Nenhum perto. Todos:";
+  desenharMenu(titulo, setorMarcado);
+  escreverDica(20, "Clique: próx   Segure: entrar   2 cliques: menu");
+  tela.display(true);
+}
+
 void telaObras() {
-  desenharMenu(setores[setorMarcado].nome + ":", obraMarcada);
+  desenharMenu(setores[indiceDoSetor(setorAberto)].nome + ":", obraMarcada);
   escreverDica(20, "Clique: próx   Segure: abrir   2 cliques: voltar");
   tela.display(true);
 }
@@ -454,6 +609,7 @@ void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
 }
 
 void desenharTelaAtual() {
+  if (telaAtual == TELA_MENU)    telaMenu();
   if (telaAtual == TELA_SETORES) telaSetores();
   if (telaAtual == TELA_OBRAS)   telaObras();
   if (telaAtual == TELA_OBRA)    telaObra();
@@ -464,8 +620,10 @@ void desenharTelaAtual() {
 void cliqueCurto() {
   Serial.println("Clique curto");
 
-  if (telaAtual == TELA_SETORES && qtdSetores > 0) {
-    setorMarcado = (setorMarcado + 1) % qtdSetores;
+  if (telaAtual == TELA_MENU) {
+    opcaoMenu = (opcaoMenu + 1) % 2;
+  } else if (telaAtual == TELA_SETORES && qtdVisiveis > 0) {
+    setorMarcado = (setorMarcado + 1) % qtdVisiveis;
   } else if (telaAtual == TELA_OBRAS && qtdObras > 0) {
     obraMarcada = (obraMarcada + 1) % qtdObras;
   } else if (telaAtual == TELA_OBRA) {
@@ -480,13 +638,19 @@ void cliqueCurto() {
 void cliqueLongo() {
   Serial.println("Clique longo");
 
-  if (telaAtual == TELA_SETORES && qtdSetores > 0) {
+  if (telaAtual == TELA_MENU) {
+    soProximos = (opcaoMenu == 1);
+    if (soProximos) atualizarPosicao();
+    montarLista(0);
+    telaAtual = TELA_SETORES;
+    precisaDesenhar = true;
+  } else if (telaAtual == TELA_SETORES && qtdVisiveis > 0) {
     // entra no setor: o loop assina museu/setores/{id}/obras e as obras chegam logo
     qtdObras = 0;
-    setorAberto = setores[setorMarcado].id;
+    setorAberto = idMarcado();
     obraMarcada = 0;
     telaAtual = TELA_OBRAS;
-    Serial.println("Entrou no setor " + setores[setorMarcado].nome);
+    Serial.println("Entrou no setor " + setores[visiveis[setorMarcado]].nome);
     precisaDesenhar = true;
   } else if (telaAtual == TELA_OBRAS && qtdObras > 0) {
     curiosidadeAtual = 0;
@@ -505,8 +669,10 @@ void cliqueDuplo() {
     precisaDesenhar = true;
   } else if (telaAtual == TELA_OBRAS) {
     voltarParaSetores();         // volta com o mesmo setor marcado
+  } else if (telaAtual == TELA_SETORES) {
+    telaAtual = TELA_MENU;
+    precisaDesenhar = true;
   }
-  // na tela Setores o clique duplo não faz nada
 }
 
 
@@ -570,7 +736,7 @@ void setup() {
   botao.setPressHandler(botaoPressionado);
   botao.setReleaseHandler(botaoSolto);
 
-  telaAtual = TELA_SETORES;        // tela inicial
+  telaAtual = TELA_MENU;           // tela inicial
   precisaDesenhar = true;
 }
 
