@@ -52,7 +52,7 @@
       "id": 1,
       "type": "geomap",
       "title": "Planta do museu",
-      "description": "Círculos verdes: setores (o tamanho é o número de navegadores emprestados lá agora). Laranja: atrações do banco da aula. Azul: última posição do ESP pelo WiFi.",
+      "description": "Verde: atrações oficiais (public.atracoes); o tamanho é o número de navegadores emprestados lá agora. Laranja: obras (public.obra) que têm posição na planta. Azul: última posição do ESP pelo WiFi.",
       "gridPos": {
         "h": 13,
         "w": 14,
@@ -73,7 +73,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "-- Setores na planta, com os navegadores emprestados que estão em cada um agora\nWITH atual AS (\n  SELECT s.dispositivo_id,\n         (SELECT p.setor_id FROM museu.posicoes p\n          WHERE p.dispositivo_id = s.dispositivo_id\n          ORDER BY p.registrado_em DESC LIMIT 1) AS setor_id\n  FROM museu.sessoes s\n  WHERE s.fim IS NULL\n)\nSELECT st.nome AS setor,\n       museu.planta_lat(st.y_pct) AS latitude,\n       museu.planta_lon(st.x_pct) AS longitude,\n       count(a.dispositivo_id) AS navegadores,\n       coalesce(string_agg(a.dispositivo_id, ', ' ORDER BY a.dispositivo_id), '—') AS quais\nFROM museu.setores st\nLEFT JOIN atual a ON a.setor_id = st.id\nWHERE st.x_pct IS NOT NULL AND st.y_pct IS NOT NULL\nGROUP BY st.id, st.nome, st.x_pct, st.y_pct\nORDER BY st.nome"
+          "rawSql": "-- Atrações oficiais (public.atracoes) na planta, com os navegadores emprestados em cada uma agora\nWITH setor_atracao AS (\n  -- Ponte provisória: as posições ainda apontam para museu.setores; cada setor vira a\n  -- atração oficial (public.atracoes) mais próxima na planta, até o ESP gravar a atração.\n  SELECT DISTINCT ON (st.id) st.id AS setor_id, a.id AS atracao_id, a.nome AS atracao\n  FROM museu.setores st\n  JOIN public.atracoes a ON a.coordenada_x IS NOT NULL AND a.coordenada_y IS NOT NULL\n  ORDER BY st.id, (a.coordenada_x - st.x_pct)^2 + (a.coordenada_y - st.y_pct)^2\n), atual AS (\n  SELECT s.dispositivo_id,\n         (SELECT p.setor_id FROM museu.posicoes p\n          WHERE p.dispositivo_id = s.dispositivo_id\n          ORDER BY p.registrado_em DESC LIMIT 1) AS setor_id\n  FROM museu.sessoes s\n  WHERE s.fim IS NULL\n)\nSELECT a.nome AS atracao,\n       museu.planta_lat(a.coordenada_y) AS latitude,\n       museu.planta_lon(a.coordenada_x) AS longitude,\n       a.raio,\n       (SELECT count(*) FROM public.obra o WHERE o.atracao = a.nome) AS obras,\n       count(at.dispositivo_id) AS navegadores,\n       coalesce(string_agg(at.dispositivo_id, ', ' ORDER BY at.dispositivo_id), '—') AS quais\nFROM public.atracoes a\nLEFT JOIN setor_atracao sa ON sa.atracao_id = a.id\nLEFT JOIN atual at ON at.setor_id = sa.setor_id\nWHERE a.coordenada_x IS NOT NULL AND a.coordenada_y IS NOT NULL\nGROUP BY a.id, a.nome, a.coordenada_x, a.coordenada_y, a.raio\nORDER BY a.nome"
         },
         {
           "refId": "B",
@@ -84,7 +84,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "-- Atrações (tabela de outro grupo): coordenadas em % da planta\nSELECT nome AS atracao,\n       museu.planta_lat(coordenada_y) AS latitude,\n       museu.planta_lon(coordenada_x) AS longitude,\n       qtd_obras AS obras\nFROM public.atracoes\nWHERE coordenada_x IS NOT NULL AND coordenada_y IS NOT NULL\nORDER BY nome"
+          "rawSql": "-- Obras oficiais (public.obra) com posição na planta; cada uma pertence a uma atração\nSELECT o.titulo AS obra,\n       o.atracao,\n       museu.planta_lat(o.coordenada_y::numeric) AS latitude,\n       museu.planta_lon(o.coordenada_x::numeric) AS longitude\nFROM public.obra o\nWHERE o.coordenada_x IS NOT NULL AND o.coordenada_y IS NOT NULL\nORDER BY o.atracao, o.titulo"
         },
         {
           "refId": "C",
@@ -127,7 +127,7 @@
         "layers": [
           {
             "type": "markers",
-            "name": "Setores (navegadores agora)",
+            "name": "Atrações (navegadores agora)",
             "tooltip": true,
             "location": {
               "mode": "coords",
@@ -166,7 +166,7 @@
                   "vertical": "center"
                 },
                 "text": {
-                  "field": "setor",
+                  "field": "atracao",
                   "fixed": "",
                   "mode": "field"
                 },
@@ -182,7 +182,7 @@
           },
           {
             "type": "markers",
-            "name": "Atrações",
+            "name": "Obras",
             "tooltip": true,
             "location": {
               "mode": "coords",
@@ -207,7 +207,7 @@
                   "mode": "mod"
                 },
                 "size": {
-                  "fixed": 9,
+                  "fixed": 7,
                   "min": 2,
                   "max": 15
                 },
@@ -220,9 +220,8 @@
                   "vertical": "center"
                 },
                 "text": {
-                  "field": "atracao",
                   "fixed": "",
-                  "mode": "field"
+                  "mode": "fixed"
                 },
                 "textConfig": {
                   "fontSize": 12,
@@ -405,7 +404,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT d.id AS navegador,\n       CASE WHEN NOT d.ativo THEN 'Manutenção'\n            WHEN v.nome IS NOT NULL THEN 'Emprestado'\n            WHEN d.bateria < 30 THEN 'Carregar'\n            ELSE 'Livre' END AS \"situação\",\n       v.nome AS \"com quem\",\n       st.nome AS setor,\n       d.bateria,\n       d.ultimo_contato AS \"último contato\",\n       floor(extract(epoch FROM now() - d.ultimo_contato) / 60) AS \"minutos sem contato\"\nFROM museu.dispositivos d\nLEFT JOIN museu.sessoes s ON s.dispositivo_id = d.id AND s.fim IS NULL\nLEFT JOIN museu.visitantes v ON v.id = s.visitante_id\nLEFT JOIN LATERAL (\n  SELECT p.setor_id FROM museu.posicoes p\n  WHERE p.dispositivo_id = d.id\n  ORDER BY p.registrado_em DESC LIMIT 1\n) ult ON TRUE\nLEFT JOIN museu.setores st ON st.id = ult.setor_id\nORDER BY d.id"
+          "rawSql": "WITH setor_atracao AS (\n  -- Ponte provisória: as posições ainda apontam para museu.setores; cada setor vira a\n  -- atração oficial (public.atracoes) mais próxima na planta, até o ESP gravar a atração.\n  SELECT DISTINCT ON (st.id) st.id AS setor_id, a.id AS atracao_id, a.nome AS atracao\n  FROM museu.setores st\n  JOIN public.atracoes a ON a.coordenada_x IS NOT NULL AND a.coordenada_y IS NOT NULL\n  ORDER BY st.id, (a.coordenada_x - st.x_pct)^2 + (a.coordenada_y - st.y_pct)^2\n)\nSELECT d.id AS navegador,\n       CASE WHEN NOT d.ativo THEN 'Manutenção'\n            WHEN v.nome IS NOT NULL THEN 'Emprestado'\n            WHEN d.bateria < 30 THEN 'Carregar'\n            ELSE 'Livre' END AS \"situação\",\n       v.nome AS \"com quem\",\n       sa.atracao AS \"atração\",\n       d.bateria,\n       d.ultimo_contato AS \"último contato\",\n       floor(extract(epoch FROM now() - d.ultimo_contato) / 60) AS \"minutos sem contato\"\nFROM museu.dispositivos d\nLEFT JOIN museu.sessoes s ON s.dispositivo_id = d.id AND s.fim IS NULL\nLEFT JOIN museu.visitantes v ON v.id = s.visitante_id\nLEFT JOIN LATERAL (\n  SELECT p.setor_id FROM museu.posicoes p\n  WHERE p.dispositivo_id = d.id\n  ORDER BY p.registrado_em DESC LIMIT 1\n) ult ON TRUE\nLEFT JOIN setor_atracao sa ON sa.setor_id = ult.setor_id\nORDER BY d.id"
         }
       ],
       "fieldConfig": {
