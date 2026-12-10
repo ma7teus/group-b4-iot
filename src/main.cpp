@@ -16,7 +16,7 @@
 //   certificados.h o mesmo dos testes (certificado1 do broker)
 //
 // Botões: cima (GPIO 1) / baixo (GPIO 2) -> item ou curiosidade anterior / próxima
-// Botão do meio (GPIO 5): um clique escolhe/entra, dois cliques voltam.
+// Botão do meio (GPIO 5): escolhe/entra. Esquerda (GPIO 3): volta.
 // Com um alerta aberto, qualquer botão fecha o alerta.
 
 // ===== includes =====
@@ -69,7 +69,8 @@ void setup() {
     iniciarEspNow();               // depois do WiFi: o ESP-NOW usa o canal do roteador
   }
 
-  botao.setReleaseHandler(botaoSolto);
+  botao.setPressHandler(apertouMeio);
+  esquerda.setPressHandler(apertouEsquerda);
   cima.setPressHandler(apertouCima);
   baixo.setPressHandler(apertouBaixo);
 
@@ -84,7 +85,7 @@ void loop() {
   botao.process();
   cima.process();
   baixo.process();
-  verificarClique();
+  esquerda.process();
 
   // [ESP-NOW] beacon ~6x por segundo + verifica vizinhos por perto
   if (USAR_ESPNOW) {

@@ -209,20 +209,20 @@ void telaSetores() {
     fontes.print(setores[s].nome + "  " + String((int) distanciaAte(s)) + " m");
     tela.drawLine(10, 22, 286, 22, GxEPD_BLACK);
     desenharMapa();
-    escreverDica(20, "Cima/baixo   Clique: entrar   2 cliques: menu");
+    escreverDica(20, "Cima/baixo   Clique: entrar   Esq: menu");
     tela.display(true);
     return;
   }
   String titulo = "Setores:";
   if (soProximos) titulo = achouProximos ? "Setores próximos:" : "Nenhum perto. Todos:";
   desenharMenu(titulo, setorMarcado);
-  escreverDica(20, "Cima/baixo   Clique: entrar   2 cliques: menu");
+  escreverDica(20, "Cima/baixo   Clique: entrar   Esq: menu");
   tela.display(true);
 }
 
 void telaObras() {
   desenharMenu(setores[indiceDoSetor(setorAberto)].nome + ":", obraMarcada);
-  escreverDica(20, "Cima/baixo   Clique: abrir   2 cliques: voltar");
+  escreverDica(20, "Cima/baixo   Clique: abrir   Esq: voltar");
   tela.display(true);
 }
 
@@ -257,7 +257,7 @@ void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
   if (obra.qtdCuriosidades > 1) {
     posicao = " (" + String(curiosidadeAtual + 1) + "/" + String(obra.qtdCuriosidades) + ")";
   }
-  escreverDica(16, "Cima/baixo: curiosidade" + posicao + "    2 cliques: voltar");
+  escreverDica(16, "Cima/baixo: curiosidade" + posicao + "    Esq: voltar");
   tela.display(true);
 }
 
