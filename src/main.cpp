@@ -15,8 +15,10 @@
 //   segredos.h     cópia do segredos.exemplo.h com as senhas preenchidas (fora do git)
 //   certificados.h o mesmo dos testes (certificado1 do broker)
 //
-// Botões: cima (GPIO 1) / baixo (GPIO 2) -> item ou curiosidade anterior / próxima
-// Botão do meio (GPIO 5): escolhe/entra. Esquerda (GPIO 3): volta.
+// Branch feat/pinagem-pcb: pinos da PCB (EasyEDA PCB_PCB_Proj-Final_2026-12-10), não do protótipo com fios.
+// Tela: CS 8, DC 13, RST 9, BUSY 10, SCK 12, MOSI 11.
+// Botões: cima (GPIO 4) / baixo (GPIO 6) -> item ou curiosidade anterior / próxima
+// Botão do meio (GPIO 5): escolhe/entra. Esquerda (GPIO 7): volta.
 // Com um alerta aberto, qualquer botão fecha o alerta.
 
 // ===== includes =====
@@ -51,6 +53,9 @@ void setup() {
   while (!Serial && millis() < 3000) {}
   Serial.println("Navegador: telas passivas (etapa 2, dados pelo MQTT)");
 
+  // [PCB] o SPI padrão do S3 usa o GPIO 13 como MISO, que na placa é o DC da tela:
+  // inicia o SPI sem MISO antes, e o tela.init() aproveita esse SPI já iniciado.
+  SPI.begin(12, -1, 11, -1);
   tela.init();
   tela.setRotation(3);
   tela.fillScreen(GxEPD_WHITE);

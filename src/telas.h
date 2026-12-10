@@ -2,7 +2,8 @@
 // Usa: dados.h, localizacao.h (distanciaAte)
 
 U8G2_FOR_ADAFRUIT_GFX fontes;
-GxEPD2_290_T94_V2 modeloTela(10, 14, 15, 16);
+// [PCB] pinagem da placa: CS=8, DC=13, RST=9, BUSY=10 (SCK=12, MOSI=11, ver setup)
+GxEPD2_290_T94_V2 modeloTela(8, 13, 9, 10);
 GxEPD2_BW<GxEPD2_290_T94_V2, GxEPD2_290_T94_V2::HEIGHT> tela(modeloTela);
 
 

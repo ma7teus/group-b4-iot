@@ -1,10 +1,11 @@
 // botoes.h: o que cada botão faz em cada tela (cima/baixo, clique do meio, esquerda volta).
 // Usa: dados.h, localizacao.h, telas.h (fecharAlerta)
 
+// [PCB] pinagem do joystick na placa: UP=4, MID=5, DWN=6, LFT=7 (RHT=15, SET=16, RST=17 sem uso)
 GFButton botao(5);
-GFButton cima(1);
-GFButton baixo(2);
-GFButton esquerda(3);
+GFButton cima(4);
+GFButton baixo(6);
+GFButton esquerda(7);
 
 
 // ===== [NOVO] o que cada gesto faz em cada tela =====
