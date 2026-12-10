@@ -1,0 +1,207 @@
+// mqtt.h: conexão com o broker e leitura dos JSON que o site publica.
+// Usa: dados.h, localizacao.h (montarLista)
+//
+// Tópicos retidos do site (docs/requisitos-tecnicos.md, seção 1); chegam logo depois do subscribe:
+//   museu/setores             assinado ao conectar
+//   museu/dispositivos        assinado ao conectar (acha este navegador e os vizinhos pelo MAC)
+//   museu/setores/{id}/obras  assinado ao entrar no setor, cancelado ao voltar
+// Testes:
+//   tela/4               {"tela": 1, "nome", "distancia"} (evento perto) ou {"tela": 2, "nome", "minutos"} (encerrando)
+//   museu/posicao-teste  {"lat": .., "lng": ..} troca a posição do Google; mensagem vazia volta ao Google
+
+WiFiClientSecure conexaoSegura;
+// shortcut: mensagem de até 4 KB (o plano pede ~4096); se um setor tiver muitas obras longas, aumente aqui.
+MQTTClient mqtt(4096);
+
+
+// ===== [NOVO] leitura do JSON que chega pelo MQTT =====
+void carregarSetores(const String& json) {
+  int marcadoAntes = idMarcado();
+  JsonDocument doc;
+  if (deserializeJson(doc, json)) {
+    Serial.println("JSON de setores inválido");
+    return;
+  }
+
+  qtdSetores = 0;
+  for (JsonObject s : doc["setores"].as<JsonArray>()) {
+    if (qtdSetores >= MAX_SETORES) break;
+    Setor& setor = setores[qtdSetores];
+    setor.id = s["id"] | 0;
+    setor.nome = s["nome"] | "";
+    setor.lat = s["lat"] | 0.0;   // null (setor sem posição) vira 0
+    setor.lng = s["lng"] | 0.0;
+    setor.raio = s["raio"] | 0;
+    Serial.printf("  setor %d %s (%.6f, %.6f), raio %d m\n",
+                  setor.id, setor.nome.c_str(), setor.lat, setor.lng, setor.raio);
+    qtdSetores++;
+  }
+  Serial.printf("%d setores carregados\n", qtdSetores);
+
+  // a lista pode mudar de ordem: mantém marcado o mesmo setor; se o setor aberto sumiu, volta (docs/ux.md)
+  if (setorAberto && indiceDoSetor(setorAberto) < 0) voltarParaSetores();
+  montarLista(marcadoAntes);
+}
+
+void carregarObras(const String& json) {
+  JsonDocument doc;
+  if (deserializeJson(doc, json)) {
+    Serial.println("JSON de obras inválido");
+    return;
+  }
+
+  int idMarcada = obraMarcada < qtdObras ? obras[obraMarcada].id : 0;   // para manter a mesma obra marcada
+
+  qtdObras = 0;
+  for (JsonObject o : doc["obras"].as<JsonArray>()) {
+    if (qtdObras >= MAX_OBRAS) break;
+    Obra& obra = obras[qtdObras];
+    obra.id = o["id"] | 0;
+    obra.nome = o["nome"] | "";
+    obra.qtdCuriosidades = 0;
+    for (JsonVariant c : o["curiosidades"].as<JsonArray>()) {
+      if (obra.qtdCuriosidades >= MAX_CURIOSIDADES) break;
+      obra.curiosidades[obra.qtdCuriosidades] = c.as<String>();
+      obra.qtdCuriosidades++;
+    }
+    obra.lat = o["lat"] | 0.0;
+    obra.lng = o["lng"] | 0.0;
+    Serial.printf("  obra %d %s (%.6f, %.6f), %d curiosidades\n",
+                  obra.id, obra.nome.c_str(), obra.lat, obra.lng, obra.qtdCuriosidades);
+    qtdObras++;
+  }
+  Serial.printf("%d obras carregadas\n", qtdObras);
+
+  // a lista pode mudar: mantém a mesma obra marcada; se a obra aberta sumiu, volta (docs/ux.md)
+  obraMarcada = 0;
+  for (int i = 0; i < qtdObras; i++) {
+    if (obras[i].id == idMarcada) obraMarcada = i;
+  }
+  if (telaAtual == TELA_OBRA && (qtdObras == 0 || obras[obraMarcada].id != idMarcada)) {
+    voltarParaSetores();
+  } else if (qtdObras > 0 && curiosidadeAtual >= obras[obraMarcada].qtdCuriosidades) {
+    curiosidadeAtual = 0;
+  }
+}
+
+void carregarDispositivos(const String& json) {
+  JsonDocument doc;
+  if (deserializeJson(doc, json)) {
+    Serial.println("JSON de dispositivos inválido");
+    return;
+  }
+
+  // [ESP-NOW] guarda a lista inteira (vizinhos) e acha este navegador nela
+  String meuMac = WiFi.macAddress();   // AA:BB:CC:DD:EE:FF, o mesmo formato do site
+  meuId = "";
+  meuNome = "";
+  meuGrupo = "";
+  qtdDispositivos = 0;
+  for (JsonObject d : doc["dispositivos"].as<JsonArray>()) {
+    if (qtdDispositivos >= MAX_DISPOSITIVOS) break;
+    Dispositivo& disp = dispositivos[qtdDispositivos];
+    disp.mac = d["mac"] | "";
+    disp.mac.toUpperCase();
+    disp.id = d["id"] | "";
+    disp.nome = d["nome"] | "";
+    disp.grupo = d["grupo"] | "";
+    Serial.println("  dispositivo " + disp.id + " " + disp.mac + " '" + disp.nome + "' grupo '" + disp.grupo + "'");
+    qtdDispositivos++;
+
+    if (disp.mac == meuMac) {
+      meuId = disp.id;
+      meuNome = disp.nome;
+      meuGrupo = disp.grupo;
+    }
+  }
+  Serial.printf("%d dispositivos carregados\n", qtdDispositivos);
+
+  if (meuId != "") {
+    Serial.println("Sou " + meuId + ", com '" + meuNome + "' do grupo '" + meuGrupo + "'");
+  } else {
+    Serial.println("Meu MAC " + meuMac + " não está cadastrado em Navegadores no site");
+  }
+}
+
+// [ESP-NOW] posição do MAC em dispositivos[] (-1 = não cadastrado)
+int buscarDispositivo(const String& mac) {
+  for (int i = 0; i < qtdDispositivos; i++) {
+    if (dispositivos[i].mac == mac) return i;
+  }
+  return -1;
+}
+
+
+// ===== [etapa 2] mensagens e conexão =====
+// shortcut: aplica a lista nova na hora; a regra de esperar ~20 s sem mexer no botão
+// (docs/requisitos-tecnicos.md) fica para depois.
+void recebeuMensagem(String& topico, String& conteudo) {
+  Serial.println("Recebi " + topico + " (" + String(conteudo.length()) + " bytes)");
+
+  if (topico == "museu/setores") {
+    carregarSetores(conteudo);
+    precisaDesenhar = true;
+  } else if (topico == "museu/dispositivos") {
+    carregarDispositivos(conteudo);
+  } else if (topico == "tela/4") {
+    JsonDocument doc;
+    if (deserializeJson(doc, conteudo)) return;
+    int t = doc["tela"] | 0;
+    if (t == 1 || t == 2) {
+      alerta = t;
+      alertaNome = doc["nome"] | "";
+      alertaValor = t == 1 ? (doc["distancia"] | 0) : (doc["minutos"] | 0);
+      precisaDesenhar = true;
+    }
+  } else if (topico == "museu/posicao-teste") {
+    JsonDocument doc;
+    posicaoSimulada = conteudo.length() > 0 && !deserializeJson(doc, conteudo);
+    if (posicaoSimulada) {
+      minhaLat = doc["lat"] | 0.0;
+      minhaLng = doc["lng"] | 0.0;
+      Serial.printf("Posição simulada: (%.6f, %.6f)\n", minhaLat, minhaLng);
+    } else {
+      Serial.println("Sem posição simulada: volta a usar o Google");
+    }
+    montarLista(idMarcado());   // a lista de próximos muda na hora
+    precisaDesenhar = true;
+  } else if (setorAberto && topico == topicoObras(setorAberto)) {
+    carregarObras(conteudo);
+    precisaDesenhar = true;
+  }
+}
+
+void conectar() {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.print("Conectando ao WiFi");
+    WiFi.begin(WIFI_REDE, WIFI_SENHA);
+    while (WiFi.status() != WL_CONNECTED) {
+      Serial.print(".");
+      delay(500);
+    }
+    Serial.println(" ok, MAC " + WiFi.macAddress());
+  }
+
+  Serial.print("Conectando ao MQTT");
+  while (!mqtt.connected()) {
+    mqtt.connect(("nav-" + WiFi.macAddress()).c_str(), MQTT_USUARIO, MQTT_SENHA);   // id único por placa
+    Serial.print(".");
+    delay(1000);
+  }
+  Serial.println(" ok");
+
+  // as retidas chegam logo depois de assinar
+  mqtt.subscribe("museu/setores");
+  mqtt.subscribe("museu/dispositivos");
+  mqtt.subscribe("museu/posicao-teste");
+  mqtt.subscribe("tela/4");   // alertas
+  setorAssinado = 0;   // sessão nova: o loop assina de novo as obras do setor aberto
+}
+
+// Chamado no loop: deixa assinadas só as obras do setor aberto.
+void sincronizarAssinatura() {
+  if (setorAssinado == setorAberto) return;
+  if (setorAssinado) mqtt.unsubscribe(topicoObras(setorAssinado));
+  if (setorAberto) mqtt.subscribe(topicoObras(setorAberto));   // a retida chega logo, em carregarObras()
+  setorAssinado = setorAberto;
+}

@@ -1,0 +1,106 @@
+// NAVEGADOR DO MUSEU (grupo B4): versão do MVP, vinda de tests/navegador_telas.cpp.
+// Segue docs/ux.md: Menu (tela inicial) -> Setores -> Obras do setor -> Obra (curiosidades),
+// com alertas por cima de qualquer tela (evento perto, encerrando, dispositivo perto).
+//
+// O código está dividido em pedaços, juntados aqui com #include, na ordem.
+// Regra: cada arquivo só usa o que veio ANTES dele.
+//   dados.h        variáveis globais: setores, obras, dispositivos, tela atual, alerta
+//   localizacao.h  posição pelo WiFi + Google, setores próximos
+//   mqtt.h         conexão com o broker e JSON do site
+//   espnow.h       outros navegadores por perto (alerta "dispositivo perto")
+//   telas.h        desenhos no ePaper
+//   botoes.h       o que cada botão faz
+//
+// Para compilar, nesta pasta:
+//   segredos.h     cópia do segredos.exemplo.h com as senhas preenchidas (fora do git)
+//   certificados.h o mesmo dos testes (certificado1 do broker)
+//
+// Botões: cima (GPIO 1) / baixo (GPIO 2) -> item ou curiosidade anterior / próxima
+// Botão do meio (GPIO 5): um clique escolhe/entra, dois cliques voltam.
+// Com um alerta aberto, qualquer botão fecha o alerta.
+
+// ===== includes =====
+#include <Arduino.h>
+#include <GxEPD2_BW.h>
+#include <U8g2_for_Adafruit_GFX.h>
+#include <GFButton.h>
+#include <ArduinoJson.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <MQTT.h>
+#include <HTTPClient.h>
+#include <esp_now.h>   // [ESP-NOW] proximidade entre navegadores
+#include "certificados.h"
+
+#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
+#error "Este codigo precisa do core ESP32 3.x (callback do ESP-NOW com esp_now_recv_info_t)"
+#endif
+
+#include "segredos.h"
+#include "dados.h"
+#include "localizacao.h"
+#include "mqtt.h"
+#include "espnow.h"
+#include "telas.h"
+#include "botoes.h"
+
+
+// ===== setup e loop =====
+void setup() {
+  Serial.begin(115200);
+  while (!Serial && millis() < 3000) {}
+  Serial.println("Navegador: telas passivas (etapa 2, dados pelo MQTT)");
+
+  tela.init();
+  tela.setRotation(3);
+  tela.fillScreen(GxEPD_WHITE);
+  tela.display(false);                       // atualização completa: limpa marcas antigas
+
+  fontes.begin(tela);
+  fontes.setForegroundColor(GxEPD_BLACK);
+  fontes.setBackgroundColor(GxEPD_WHITE);    // fundo das letras branco (o padrão 0 é PRETO no ePaper)
+  fontes.setFontMode(1);                     // fundo transparente por padrão
+
+  conexaoSegura.setCACert(certificado1);
+  mqtt.begin("mqtt.janks.dev.br", 8883, conexaoSegura);
+  mqtt.onMessage(recebeuMensagem);
+  conectar();                      // os setores chegam pelo tópico retido museu/setores
+  if (USAR_ESPNOW) {
+    iniciarEspNow();               // depois do WiFi: o ESP-NOW usa o canal do roteador
+  }
+
+  botao.setReleaseHandler(botaoSolto);
+  cima.setPressHandler(apertouCima);
+  baixo.setPressHandler(apertouBaixo);
+
+  telaAtual = TELA_MENU;           // tela inicial
+  precisaDesenhar = true;
+}
+
+void loop() {
+  if (!mqtt.connected()) conectar();
+  mqtt.loop();
+  sincronizarAssinatura();
+
+  botao.process();
+  cima.process();
+  baixo.process();
+  verificarClique();
+
+  // [ESP-NOW] beacon ~6x por segundo + verifica vizinhos por perto
+  if (USAR_ESPNOW) {
+    static uint32_t ultimoBeacon = 0;
+    static uint32_t intervaloBeacon = 150;
+    if (millis() - ultimoBeacon > intervaloBeacon) {
+      ultimoBeacon = millis();
+      intervaloBeacon = 150 + random(0, 50);   // jitter para as placas não colidirem
+      enviarBeacon();
+    }
+    verificarVizinhos();
+  }
+
+  if (precisaDesenhar) {
+    precisaDesenhar = false;
+    desenharTelaAtual();
+  }
+}
