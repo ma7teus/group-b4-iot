@@ -1,9 +1,10 @@
-// botoes.h: o que cada botão faz em cada tela (cima/baixo, um clique, dois cliques).
+// botoes.h: o que cada botão faz em cada tela (cima/baixo, clique do meio, esquerda volta).
 // Usa: dados.h, localizacao.h, telas.h (fecharAlerta)
 
 GFButton botao(5);
 GFButton cima(1);
 GFButton baixo(2);
+GFButton esquerda(3);
 
 
 // ===== [NOVO] o que cada gesto faz em cada tela =====
@@ -25,7 +26,7 @@ void mover(int passo) {
 void apertouCima(GFButton& b)  { mover(-1); }
 void apertouBaixo(GFButton& b) { mover(+1); }
 
-void cliqueSimples() {
+void apertouMeio(GFButton& b) {
   if (fecharAlerta()) return;
   Serial.println("Clique");
 
@@ -52,9 +53,9 @@ void cliqueSimples() {
   // na tela Obra o clique não faz nada
 }
 
-void cliqueDuplo() {
+void apertouEsquerda(GFButton& b) {
   if (fecharAlerta()) return;
-  Serial.println("Clique duplo");
+  Serial.println("Voltar");
 
   if (telaAtual == TELA_OBRA) {
     telaAtual = TELA_OBRAS;      // volta com a mesma obra marcada
@@ -64,31 +65,5 @@ void cliqueDuplo() {
   } else if (telaAtual == TELA_SETORES) {
     telaAtual = TELA_MENU;
     precisaDesenhar = true;
-  }
-}
-
-
-// ===== [NOVO] clique simples / duplo em cima dos eventos da GFButton =====
-const unsigned long JANELA_DUPLO_MS = 400;   // segundo clique dentro disso = clique duplo
-
-unsigned long instanteUltimoClique = 0;
-bool cliquePendente = false;   // um clique esperando para ver se vira duplo
-
-void botaoSolto(GFButton& botaoDoEvento) {
-  unsigned long agora = millis();
-  if (cliquePendente && agora - instanteUltimoClique < JANELA_DUPLO_MS) {
-    cliquePendente = false;
-    cliqueDuplo();
-  } else {
-    cliquePendente = true;
-    instanteUltimoClique = agora;
-  }
-}
-
-// chamado no loop: confirma o clique simples quando não veio o segundo clique
-void verificarClique() {
-  if (cliquePendente && millis() - instanteUltimoClique >= JANELA_DUPLO_MS) {
-    cliquePendente = false;
-    cliqueSimples();
   }
 }
