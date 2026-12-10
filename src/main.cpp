@@ -6,7 +6,7 @@
 // Regra: cada arquivo só usa o que veio ANTES dele.
 //   dados.h        estado compartilhado: setores, obras, tela atual, alerta
 //   localizacao.h  posição pelo WiFi + Google, setores próximos
-//   mqtt.h         conexão com o broker e JSON do site
+//   conexao_mqtt.h conexão com o broker e JSON do site
 //   espnow.h       outros navegadores por perto (alerta "dispositivo perto")
 //   telas.h        desenhos no ePaper
 //   botoes.h       o que cada botão faz
@@ -39,7 +39,7 @@
 #include "segredos.h"
 #include "dados.h"
 #include "localizacao.h"
-#include "mqtt.h"
+#include "conexao_mqtt.h"
 #include "espnow.h"
 #include "telas.h"
 #include "botoes.h"

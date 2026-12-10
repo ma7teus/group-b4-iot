@@ -1,4 +1,4 @@
-// mqtt.h: conexão com o broker e leitura dos JSON que o site publica.
+// conexao_mqtt.h: conexão com o broker e leitura dos JSON que o site publica.
 // Usa: dados.h, localizacao.h (montarLista)
 //
 // Tópicos retidos do site (docs/requisitos-tecnicos.md, seção 1); chegam logo depois do subscribe:

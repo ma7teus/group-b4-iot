@@ -1,5 +1,5 @@
 // espnow.h: proximidade entre navegadores (beacon ESP-NOW) e o alerta "dispositivo perto".
-// Usa: dados.h, mqtt.h (buscarDispositivo)
+// Usa: dados.h, conexao_mqtt.h (buscarDispositivo)
 
 // docs/requisitos-tecnicos.md, seção 2. Os valores de RSSI são iniciais: calibrar com as placas.
 const bool USAR_ESPNOW = true;
