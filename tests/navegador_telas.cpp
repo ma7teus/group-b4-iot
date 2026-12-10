@@ -20,6 +20,12 @@
 //   um clique     -> escolher no menu / entrar no setor / abrir a obra
 //   dois cliques  -> voltar uma tela
 // Com um alerta aberto, qualquer um deles fecha o alerta.
+//
+// Alerta "dispositivo perto" (ESP-NOW, baseado no código do Aviv em test_aviso_localizacao_epaper.cpp):
+// cada navegador manda um beacon ESP-NOW por broadcast; quando outro navegador chega perto, abre o
+// alerta com a tela 3 do Luis ("O dispositivo de Fulano está a N metros de você!").
+// O nome vem de museu/dispositivos pelo MAC de quem mandou o beacon (docs/requisitos-tecnicos.md, seção 2).
+// Para testar: gravar este mesmo código em 2 placas na mesma rede WiFi e aproximar uma da outra.
 
 // ===== includes =====
 #include <Arduino.h>
@@ -31,7 +37,12 @@
 #include <WiFiClientSecure.h>
 #include <MQTT.h>
 #include <HTTPClient.h>
+#include <esp_now.h>   // [ESP-NOW] proximidade entre navegadores
 #include "certificados.h"
+
+#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
+#error "Este codigo precisa do core ESP32 3.x (callback do ESP-NOW com esp_now_recv_info_t)"
+#endif
 
 // ===== [Luis] tela e botão =====
 GFButton botao(5);
@@ -104,16 +115,27 @@ int curiosidadeAtual = 0;
 bool precisaDesenhar = false;
 
 // [etapa 2] este navegador em museu/dispositivos, achado pelo MAC
-// shortcut: guarda só este navegador; o ESP-NOW vai precisar da lista inteira (grupo dos vizinhos).
 String meuId = "";
 String meuNome = "";    // visitante com o navegador ("" = sem empréstimo)
 String meuGrupo = "";
 
-// [Alertas] alerta aberto por cima da navegação (0 = nenhum, 1 = evento perto, 2 = encerrando)
+// [ESP-NOW] lista inteira de museu/dispositivos, para achar nome e grupo dos vizinhos pelo MAC
+const int MAX_DISPOSITIVOS = 20;
+struct Dispositivo {
+  String mac;     // AA:BB:CC:DD:EE:FF, o mesmo formato de WiFi.macAddress()
+  String id;
+  String nome;
+  String grupo;
+};
+Dispositivo dispositivos[MAX_DISPOSITIVOS];
+int qtdDispositivos = 0;
+
+// [Alertas] alerta aberto por cima da navegação
+// (0 = nenhum, 1 = evento perto, 2 = encerrando, 3 = dispositivo perto)
 // shortcut: um alerta novo substitui o aberto; fila e cooldown do docs/ux.md ficam para depois.
 int alerta = 0;
 String alertaNome = "";
-int alertaValor = 0;   // metros (alerta 1) ou minutos (alerta 2)
+int alertaValor = 0;   // metros (alertas 1 e 3) ou minutos (alerta 2)
 
 // [Menu] setores que aparecem na tela, como índices de setores[], na ordem mostrada
 bool soProximos = false;   // escolheu "Setores próximos" no menu
@@ -264,20 +286,44 @@ void carregarDispositivos(const String& json) {
     return;
   }
 
+  // [ESP-NOW] guarda a lista inteira (vizinhos) e acha este navegador nela
   String meuMac = WiFi.macAddress();   // AA:BB:CC:DD:EE:FF, o mesmo formato do site
-  for (JsonObject d : doc["dispositivos"].as<JsonArray>()) {
-    if (meuMac == (d["mac"] | "")) {
-      meuId = d["id"] | "";
-      meuNome = d["nome"] | "";
-      meuGrupo = d["grupo"] | "";
-      Serial.println("Sou " + meuId + ", com '" + meuNome + "' do grupo '" + meuGrupo + "'");
-      return;
-    }
-  }
   meuId = "";
   meuNome = "";
   meuGrupo = "";
-  Serial.println("Meu MAC " + meuMac + " não está cadastrado em Navegadores no site");
+  qtdDispositivos = 0;
+  for (JsonObject d : doc["dispositivos"].as<JsonArray>()) {
+    if (qtdDispositivos >= MAX_DISPOSITIVOS) break;
+    Dispositivo& disp = dispositivos[qtdDispositivos];
+    disp.mac = d["mac"] | "";
+    disp.mac.toUpperCase();
+    disp.id = d["id"] | "";
+    disp.nome = d["nome"] | "";
+    disp.grupo = d["grupo"] | "";
+    Serial.println("  dispositivo " + disp.id + " " + disp.mac + " '" + disp.nome + "' grupo '" + disp.grupo + "'");
+    qtdDispositivos++;
+
+    if (disp.mac == meuMac) {
+      meuId = disp.id;
+      meuNome = disp.nome;
+      meuGrupo = disp.grupo;
+    }
+  }
+  Serial.printf("%d dispositivos carregados\n", qtdDispositivos);
+
+  if (meuId != "") {
+    Serial.println("Sou " + meuId + ", com '" + meuNome + "' do grupo '" + meuGrupo + "'");
+  } else {
+    Serial.println("Meu MAC " + meuMac + " não está cadastrado em Navegadores no site");
+  }
+}
+
+// [ESP-NOW] posição do MAC em dispositivos[] (-1 = não cadastrado)
+int buscarDispositivo(const String& mac) {
+  for (int i = 0; i < qtdDispositivos; i++) {
+    if (dispositivos[i].mac == mac) return i;
+  }
+  return -1;
 }
 
 
@@ -424,6 +470,198 @@ void atualizarPosicao() {
     minhaLat = lat;
     minhaLng = lng;
     Serial.printf("Estou em (%.6f, %.6f), precisão %.0f m\n", lat, lng, precisao);
+  }
+}
+
+
+// ===== [ESP-NOW] proximidade entre navegadores (baseado no código do Aviv) =====
+// docs/requisitos-tecnicos.md, seção 2. Os valores de RSSI são iniciais: calibrar com as placas.
+const bool USAR_ESPNOW = true;
+// true: só alerta para vizinho cadastrado em museu/dispositivos E do mesmo grupo (docs/ux.md).
+// false (teste): alerta para qualquer navegador rodando este código; usa o nome cadastrado
+//               ou, se não houver, o final do MAC.
+const bool FILTRAR_GRUPO = false;
+
+const int      RSSI_PERTO = -50;   // acima disso = "perto"
+const int      RSSI_LONGE = -60;   // abaixo disso = "saiu de perto" (histerese)
+const int      RSSI_1M    = -59;   // RSSI medido a 1 m (calibrar)
+const uint32_t TIMEOUT_MS = 4000;  // sem ouvir o vizinho por esse tempo = se afastou
+                                   // (o scan do Google deixa o rádio surdo ~2-3 s)
+const uint32_t FORGET_MS  = 30000; // sem ouvir por esse tempo = remove da tabela
+
+const int MAX_VIZINHOS = 20;
+uint8_t broadcastAddr[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+// O beacon só leva uma marca fixa, para ignorar ESP-NOW de outros projetos.
+// Quem mandou é identificado pelo MAC de origem, que o ESP-NOW entrega em toda mensagem.
+typedef struct {
+  char marca[4];   // "NAVB" (navegador do grupo B4)
+} Beacon;
+const Beacon BEACON = {{'N', 'A', 'V', 'B'}};
+
+struct Vizinho {
+  // escritos pelo callback de recepção (acessar só com a trava)
+  uint8_t  mac[6];
+  float    rssi;       // RSSI suavizado
+  uint32_t lastSeen;
+  // usado só pelo loop
+  bool     perto;
+};
+
+Vizinho vizinhos[MAX_VIZINHOS];
+volatile int nVizinhos = 0;
+portMUX_TYPE vizinhosMux = portMUX_INITIALIZER_UNLOCKED;
+
+// [Aviv] RSSI → metros (mesma fórmula do test_ble_cliente.cpp, Teoria03)
+float calcularDistancia(float potenciaSinal) {
+  if (potenciaSinal == 0) {
+    return -1.0;
+  }
+  float razao = potenciaSinal / RSSI_1M;
+  if (razao < 1.0) {
+    return pow(razao, 10);
+  }
+  return (0.89976) * pow(razao, 7.7095) + 0.111;
+}
+
+String textoMac(const uint8_t* mac) {
+  char texto[18];
+  snprintf(texto, sizeof(texto), "%02X:%02X:%02X:%02X:%02X:%02X",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  return String(texto);
+}
+
+// [Aviv] chamar com a trava já pega
+Vizinho* getVizinhoLocked(const uint8_t* mac) {
+  for (int i = 0; i < nVizinhos; i++) {
+    if (memcmp(vizinhos[i].mac, mac, 6) == 0) return &vizinhos[i];
+  }
+  if (nVizinhos >= MAX_VIZINHOS) return nullptr;
+  Vizinho& v = vizinhos[nVizinhos];
+  memset(&v, 0, sizeof(v));
+  memcpy(v.mac, mac, 6);
+  v.rssi = -90;
+  nVizinhos = nVizinhos + 1;
+  return &v;
+}
+
+// [Aviv] callback do ESP-NOW: roda fora do loop, então só atualiza a tabela (sem Serial)
+void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+  if (len != sizeof(Beacon) || memcmp(data, BEACON.marca, sizeof(BEACON.marca)) != 0) return;
+
+  portENTER_CRITICAL(&vizinhosMux);
+  Vizinho* v = getVizinhoLocked(info->src_addr);
+  if (v) {
+    v->rssi = v->rssi * 0.7f + info->rx_ctrl->rssi * 0.3f;   // média móvel
+    v->lastSeen = millis();
+  }
+  portEXIT_CRITICAL(&vizinhosMux);
+}
+
+void enviarBeacon() {
+  esp_now_send(broadcastAddr, (const uint8_t*) &BEACON, sizeof(BEACON));
+}
+
+// chamar depois de conectar o WiFi: o ESP-NOW usa o canal do roteador
+void iniciarEspNow() {
+  WiFi.setSleep(false);   // sem economia de energia no rádio: senão perde beacons dos vizinhos
+
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("Erro no esp_now_init");
+    return;
+  }
+  esp_now_register_recv_cb(onRecv);
+
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, broadcastAddr, 6);
+  esp_now_add_peer(&peer);
+
+  Serial.printf("ESP-NOW pronto: MAC %s, canal WiFi %d\n", WiFi.macAddress().c_str(), WiFi.channel());
+}
+
+// [Aviv] remove da tabela quem não é ouvido há muito tempo
+void esquecerVizinhosAntigos(uint32_t agora) {
+  portENTER_CRITICAL(&vizinhosMux);
+  for (int i = 0; i < nVizinhos; ) {
+    if ((int32_t)(agora - vizinhos[i].lastSeen) > (int32_t)FORGET_MS) {
+      vizinhos[i] = vizinhos[nVizinhos - 1];
+      nVizinhos = nVizinhos - 1;
+    } else {
+      i++;
+    }
+  }
+  portEXIT_CRITICAL(&vizinhosMux);
+}
+
+// [NOVO] decide se um vizinho que chegou perto merece alerta, e com qual nome
+bool vizinhoGeraAlerta(const String& mac, String& nome) {
+  int d = buscarDispositivo(mac);
+  if (FILTRAR_GRUPO) {
+    if (d < 0 || meuGrupo == "" || dispositivos[d].grupo != meuGrupo) return false;
+  }
+  if (d >= 0 && dispositivos[d].nome != "") {
+    nome = dispositivos[d].nome;
+  } else if (d >= 0) {
+    nome = dispositivos[d].id;            // cadastrado, mas sem empréstimo
+  } else {
+    nome = "..." + mac.substring(9);      // não cadastrado: final do MAC (ex.: ...0C:6A:A4)
+  }
+  return true;
+}
+
+// [Aviv, adaptado] atualiza quem está perto; quem PASSA de longe para perto abre o alerta 3.
+// Só dispara na transição: depois de fechado, o alerta só volta se o vizinho se afastar e voltar.
+void verificarVizinhos() {
+  static uint32_t ultimoLog = 0, ultimoForget = 0;
+  uint32_t agora = millis();
+  bool log = (agora - ultimoLog > 1000);
+  if (log) ultimoLog = agora;
+
+  for (int i = 0; i < nVizinhos; i++) {
+    // copia os dados do callback com a trava pega
+    portENTER_CRITICAL(&vizinhosMux);
+    if (i >= nVizinhos) { portEXIT_CRITICAL(&vizinhosMux); break; }
+    float    rssi     = vizinhos[i].rssi;
+    uint32_t lastSeen = vizinhos[i].lastSeen;
+    uint8_t  mac[6];
+    memcpy(mac, vizinhos[i].mac, 6);
+    portEXIT_CRITICAL(&vizinhosMux);
+
+    Vizinho& v = vizinhos[i];
+    bool vivo = (int32_t)(agora - lastSeen) < (int32_t)TIMEOUT_MS;
+    String macTexto = textoMac(mac);
+
+    // detecção de proximidade com histerese
+    if (!v.perto && vivo && rssi > RSSI_PERTO) {
+      v.perto = true;
+      Serial.printf(">>> %s CHEGOU PERTO (rssi %.0f)\n", macTexto.c_str(), rssi);
+
+      String nome;
+      if (vizinhoGeraAlerta(macTexto, nome)) {
+        int metros = (int) round(calcularDistancia(rssi));
+        if (metros < 1) metros = 1;
+        alerta = 3;
+        alertaNome = nome;
+        alertaValor = metros;
+        precisaDesenhar = true;
+        Serial.println("Alerta: dispositivo de " + nome + " a " + String(metros) + " m");
+      } else {
+        Serial.println("    sem alerta: não cadastrado ou de outro grupo");
+      }
+    } else if (v.perto && (!vivo || rssi < RSSI_LONGE)) {
+      v.perto = false;
+      Serial.printf("<<< %s se afastou\n", macTexto.c_str());
+    }
+
+    if (log) {
+      Serial.printf("  vizinho %s rssi=%.0f ~%.1f m %s\n", macTexto.c_str(), rssi,
+                    calcularDistancia(rssi), v.perto ? "[PERTO]" : "");
+    }
+  }
+
+  if (agora - ultimoForget > 5000) {
+    ultimoForget = agora;
+    esquecerVizinhosAntigos(agora);
   }
 }
 
@@ -722,9 +960,62 @@ String textoMinutos(int quantos) {
   return String(quantos) + " minutos";
 }
 
+// [Luis] ícone da tela 3 (dispositivo de outra pessoa), do telas_wepaper_mqtt.cpp
+void desenharIconeDispositivo() {
+  tela.drawLine(83, 36, 82, 51, GxEPD_BLACK);
+  tela.drawLine(84, 36, 83, 51, GxEPD_BLACK);
+  tela.drawLine(82, 51, 54, 83, GxEPD_BLACK);
+  tela.drawLine(83, 51, 55, 83, GxEPD_BLACK);
+  tela.drawLine(54, 83, 46, 84, GxEPD_BLACK);
+  tela.drawLine(54, 84, 46, 85, GxEPD_BLACK);
+  tela.drawLine(46, 84, 35, 73, GxEPD_BLACK);
+  tela.drawLine(46, 85, 35, 74, GxEPD_BLACK);
+  tela.drawLine(35, 73, 36, 65, GxEPD_BLACK);
+  tela.drawLine(34, 73, 35, 65, GxEPD_BLACK);
+  tela.drawLine(36, 65, 68, 37, GxEPD_BLACK);
+  tela.drawLine(36, 64, 68, 36, GxEPD_BLACK);
+  tela.drawLine(68, 37, 83, 36, GxEPD_BLACK);
+  tela.drawLine(68, 36, 83, 35, GxEPD_BLACK);
+
+  tela.drawLine(64, 73, 64, 90, GxEPD_BLACK);
+  tela.drawLine(65, 73, 65, 90, GxEPD_BLACK);
+  tela.drawLine(64, 90, 55, 98, GxEPD_BLACK);
+  tela.drawLine(64, 91, 55, 99, GxEPD_BLACK);
+  tela.drawLine(55, 98, 54, 83, GxEPD_BLACK);
+  tela.drawLine(56, 98, 55, 83, GxEPD_BLACK);
+  tela.drawLine(46, 55, 30, 56, GxEPD_BLACK);
+  tela.drawLine(46, 54, 30, 55, GxEPD_BLACK);
+  tela.drawLine(30, 56, 21, 64, GxEPD_BLACK);
+  tela.drawLine(29, 56, 20, 64, GxEPD_BLACK);
+  tela.drawLine(21, 64, 36, 65, GxEPD_BLACK);
+  tela.drawLine(21, 65, 36, 66, GxEPD_BLACK);
+
+  tela.drawLine(38, 81, 29, 90, GxEPD_BLACK);
+  tela.drawLine(39, 81, 30, 90, GxEPD_BLACK);
+  tela.drawLine(34, 77, 24, 81, GxEPD_BLACK);
+  tela.drawLine(34, 78, 24, 82, GxEPD_BLACK);
+  tela.drawLine(42, 85, 38, 95, GxEPD_BLACK);
+  tela.drawLine(43, 85, 39, 95, GxEPD_BLACK);
+
+  tela.fillCircle(62, 57, 7, GxEPD_BLACK);
+  tela.fillCircle(62, 57, 4, GxEPD_WHITE);
+}
+
 void telaAlerta() {
   tela.fillScreen(GxEPD_WHITE);
   desenharMoldura();
+
+  if (alerta == 3) {   // [ESP-NOW] dispositivo perto (tela 3 do Luis)
+    desenharIconeDispositivo();
+    escreverLinha(36, "O dispositivo de");
+    escreverLinha(55, alertaNome);
+    escreverLinha(74, "está a " + textoDistancia(alertaValor));
+    escreverLinha(93, "de você!");
+    escreverDica(110, "Clique: fechar");
+    tela.display(true);
+    return;
+  }
+
   desenharIconeMuseu();
   if (alerta == 1) {   // evento perto
     escreverLinha(48, alertaNome);
@@ -869,6 +1160,9 @@ void setup() {
   mqtt.begin("mqtt.janks.dev.br", 8883, conexaoSegura);
   mqtt.onMessage(recebeuMensagem);
   conectar();                      // os setores chegam pelo tópico retido museu/setores
+  if (USAR_ESPNOW) {
+    iniciarEspNow();               // depois do WiFi: o ESP-NOW usa o canal do roteador
+  }
 
   botao.setReleaseHandler(botaoSolto);
   cima.setPressHandler(apertouCima);
@@ -887,6 +1181,18 @@ void loop() {
   cima.process();
   baixo.process();
   verificarClique();
+
+  // [ESP-NOW] beacon ~6x por segundo + verifica vizinhos por perto
+  if (USAR_ESPNOW) {
+    static uint32_t ultimoBeacon = 0;
+    static uint32_t intervaloBeacon = 150;
+    if (millis() - ultimoBeacon > intervaloBeacon) {
+      ultimoBeacon = millis();
+      intervaloBeacon = 150 + random(0, 50);   // jitter para as placas não colidirem
+      enviarBeacon();
+    }
+    verificarVizinhos();
+  }
 
   if (precisaDesenhar) {
     precisaDesenhar = false;
