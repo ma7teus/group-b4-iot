@@ -14,8 +14,8 @@ void mover(int passo) {
   int* marcado = nullptr;
   if (telaAtual == TELA_MENU)    { total = 2;           marcado = &opcaoMenu; }
   if (telaAtual == TELA_SETORES) { total = qtdVisiveis; marcado = &setorMarcado; }
-  if (telaAtual == TELA_OBRAS)   { total = qtdObras;    marcado = &obraMarcada; }
-  if (telaAtual == TELA_OBRA)    { total = obras[obraMarcada].qtdCuriosidades; marcado = &curiosidadeAtual; }
+  if (telaAtual == TELA_OBRAS)   { total = qtdObrasNaTela;    marcado = &obraMarcada; }
+  if (telaAtual == TELA_OBRA)    { total = obrasNaTela[obraMarcada].qtdCuriosidades; marcado = &curiosidadeAtual; }
   if (total == 0) return;
   *marcado = (*marcado + passo + total) % total;
   Serial.printf("%s: item %d de %d\n", passo < 0 ? "Cima" : "Baixo", *marcado + 1, total);
@@ -36,17 +36,17 @@ void cliqueSimples() {
     telaAtual = TELA_SETORES;
     precisaDesenhar = true;
   } else if (telaAtual == TELA_SETORES && qtdVisiveis > 0) {
-    // entra no setor: o loop assina museu/setores/{id}/obras e as obras chegam logo
-    qtdObras = 0;
+    // entra no setor: as obras já estão no catalogo desde a conexão
     setorAberto = idMarcado();
+    copiarObrasDoSetorAberto();
     obraMarcada = 0;
     telaAtual = TELA_OBRAS;
     Serial.println("Entrou no setor " + setores[visiveis[setorMarcado]].nome);
     precisaDesenhar = true;
-  } else if (telaAtual == TELA_OBRAS && qtdObras > 0) {
+  } else if (telaAtual == TELA_OBRAS && qtdObrasNaTela > 0) {
     curiosidadeAtual = 0;
     telaAtual = TELA_OBRA;
-    Serial.println("Abriu a obra " + obras[obraMarcada].nome);
+    Serial.println("Abriu a obra " + obrasNaTela[obraMarcada].nome);
     precisaDesenhar = true;
   }
   // na tela Obra o clique não faz nada

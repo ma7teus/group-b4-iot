@@ -4,7 +4,7 @@
 //
 // O código está dividido em pedaços, juntados aqui com #include, na ordem.
 // Regra: cada arquivo só usa o que veio ANTES dele.
-//   dados.h        variáveis globais: setores, obras, dispositivos, tela atual, alerta
+//   dados.h        estado compartilhado: setores, obras, tela atual, alerta
 //   localizacao.h  posição pelo WiFi + Google, setores próximos
 //   mqtt.h         conexão com o broker e JSON do site
 //   espnow.h       outros navegadores por perto (alerta "dispositivo perto")
@@ -80,7 +80,6 @@ void setup() {
 void loop() {
   if (!mqtt.connected()) conectar();
   mqtt.loop();
-  sincronizarAssinatura();
 
   botao.process();
   cima.process();

@@ -1,5 +1,5 @@
-// dados.h: tudo que o navegador guarda (setores, obras, dispositivos) e em que tela está.
-// Vem primeiro: os outros arquivos usam estas variáveis.
+// dados.h: o estado do navegador que vários arquivos usam: setores, obras, em que tela está e o alerta aberto.
+// Vem primeiro. Variável usada por um arquivo só fica nele (ex.: posição em localizacao.h).
 
 // ===== [NOVO] dados carregados (variáveis globais) =====
 const int MAX_SETORES = 10;
@@ -24,8 +24,19 @@ struct Obra {
 Setor setores[MAX_SETORES];
 int qtdSetores = 0;
 
-Obra obras[MAX_OBRAS];   // só as obras do setor aberto
-int qtdObras = 0;
+// catalogo: obras de TODOS os setores, como chegaram do site (museu/setores/+/obras).
+// Guardadas pelo id do setor que vem no tópico: podem chegar antes do museu/setores.
+struct ObrasDoSetor {
+  int idSetor;
+  Obra obras[MAX_OBRAS];
+  int qtd;
+};
+ObrasDoSetor catalogo[MAX_SETORES];
+int qtdCatalogo = 0;
+
+// Obras do setor aberto, as que aparecem na tela (cópia de catalogo[])
+Obra obrasNaTela[MAX_OBRAS];
+int qtdObrasNaTela = 0;
 
 
 // ===== [NOVO] estado da navegação =====
@@ -41,22 +52,6 @@ int obraMarcada = 0;
 int curiosidadeAtual = 0;
 bool precisaDesenhar = false;
 
-// [etapa 2] este navegador em museu/dispositivos, achado pelo MAC
-String meuId = "";
-String meuNome = "";    // visitante com o navegador ("" = sem empréstimo)
-String meuGrupo = "";
-
-// [ESP-NOW] lista inteira de museu/dispositivos, para achar nome e grupo dos vizinhos pelo MAC
-const int MAX_DISPOSITIVOS = 20;
-struct Dispositivo {
-  String mac;     // AA:BB:CC:DD:EE:FF, o mesmo formato de WiFi.macAddress()
-  String id;
-  String nome;
-  String grupo;
-};
-Dispositivo dispositivos[MAX_DISPOSITIVOS];
-int qtdDispositivos = 0;
-
 // [Alertas] alerta aberto por cima da navegação
 // (0 = nenhum, 1 = evento perto, 2 = encerrando, 3 = dispositivo perto)
 // shortcut: um alerta novo substitui o aberto; fila e cooldown do docs/ux.md ficam para depois.
@@ -65,25 +60,39 @@ String alertaNome = "";
 int alertaValor = 0;   // metros (alertas 1 e 3) ou minutos (alerta 2)
 
 // [Menu] setores que aparecem na tela, como índices de setores[], na ordem mostrada
-bool soProximos = false;   // escolheu "Setores próximos" no menu
-bool achouProximos = false;
-double minhaLat = 0, minhaLng = 0;   // posição pelo Google (0 = desconhecida)
-// shortcut: posição simulada só para testar parado; vale para todos os navegadores que assinam o tópico.
-bool posicaoSimulada = false;
+// (montada por montarLista, em localizacao.h)
 int visiveis[MAX_SETORES];
 int qtdVisiveis = 0;
 
-int setorAberto = 0;     // setor cujas obras a tela quer (0 = nenhum)
-int setorAssinado = 0;   // setor cujas obras estão assinadas no broker
+int setorAberto = 0;     // setor aberto na tela (0 = nenhum)
 
-String topicoObras(int idSetor) {
-  return "museu/setores/" + String(idSetor) + "/obras";
+
+// ===== obras de todos os setores (catalogo) =====
+// posição do setor em catalogo[]; com criar = true, abre espaço se ainda não existe (-1 = não tem / sem espaço)
+int acharNoCatalogo(int idSetor, bool criar) {
+  for (int g = 0; g < qtdCatalogo; g++) {
+    if (catalogo[g].idSetor == idSetor) return g;
+  }
+  if (!criar || qtdCatalogo >= MAX_SETORES) return -1;
+  catalogo[qtdCatalogo].idSetor = idSetor;
+  catalogo[qtdCatalogo].qtd = 0;
+  qtdCatalogo++;
+  return qtdCatalogo - 1;
+}
+
+// copia de catalogo[] para obrasNaTela[] as obras do setor aberto
+void copiarObrasDoSetorAberto() {
+  qtdObrasNaTela = 0;
+  int g = acharNoCatalogo(setorAberto, false);
+  if (g < 0) return;   // o site ainda não mandou obras desse setor
+  for (int i = 0; i < catalogo[g].qtd; i++) {
+    obrasNaTela[i] = catalogo[g].obras[i];
+  }
+  qtdObrasNaTela = catalogo[g].qtd;
 }
 
 
 // ===== [etapa 2] voltar para Setores =====
-// Não chama unsubscribe aqui: isto pode rodar dentro do callback de mensagem, onde o arduino-mqtt
-// não recomenda usar o cliente. O loop vê setorAberto = 0 e cancela a assinatura das obras.
 void voltarParaSetores() {
   setorAberto = 0;
   telaAtual = TELA_SETORES;

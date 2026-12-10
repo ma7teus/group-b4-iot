@@ -1,6 +1,12 @@
 // localizacao.h: onde o navegador está (WiFi + API do Google) e quais setores estão perto.
 // Usa: dados.h
 
+bool soProximos = false;   // escolheu "Setores próximos" no menu
+bool achouProximos = false;
+double minhaLat = 0, minhaLng = 0;   // posição pelo Google (0 = desconhecida)
+// shortcut: posição simulada só para testar parado; vale para todos os navegadores que assinam o tópico.
+bool posicaoSimulada = false;
+
 // [Aviv] distância entre dois pontos (fórmula de Haversine), em metros
 double distanciaMetros(double lat1, double lng1, double lat2, double lng2) {
   const double RAIO_TERRA = 6371000.0;

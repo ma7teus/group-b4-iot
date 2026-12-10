@@ -4,10 +4,26 @@
 // Tópicos retidos do site (docs/requisitos-tecnicos.md, seção 1); chegam logo depois do subscribe:
 //   museu/setores             assinado ao conectar
 //   museu/dispositivos        assinado ao conectar (acha este navegador e os vizinhos pelo MAC)
-//   museu/setores/{id}/obras  assinado ao entrar no setor, cancelado ao voltar
+//   museu/setores/+/obras     assinado ao conectar: chegam as obras de todos os setores e ficam no catalogo
 // Testes:
 //   tela/4               {"tela": 1, "nome", "distancia"} (evento perto) ou {"tela": 2, "nome", "minutos"} (encerrando)
 //   museu/posicao-teste  {"lat": .., "lng": ..} troca a posição do Google; mensagem vazia volta ao Google
+
+// [etapa 2] este navegador em museu/dispositivos, achado pelo MAC
+String meuId = "";
+String meuNome = "";    // visitante com o navegador ("" = sem empréstimo)
+String meuGrupo = "";
+
+// [ESP-NOW] lista inteira de museu/dispositivos, para achar nome e grupo dos vizinhos pelo MAC
+const int MAX_DISPOSITIVOS = 20;
+struct Dispositivo {
+  String mac;     // AA:BB:CC:DD:EE:FF, o mesmo formato de WiFi.macAddress()
+  String id;
+  String nome;
+  String grupo;
+};
+Dispositivo dispositivos[MAX_DISPOSITIVOS];
+int qtdDispositivos = 0;
 
 WiFiClientSecure conexaoSegura;
 // shortcut: mensagem de até 4 KB (o plano pede ~4096); se um setor tiver muitas obras longas, aumente aqui.
@@ -43,19 +59,26 @@ void carregarSetores(const String& json) {
   montarLista(marcadoAntes);
 }
 
-void carregarObras(const String& json) {
+// Obras de um setor (museu/setores/{id}/obras): guarda em catalogo[].
+// Mensagem vazia = o site apagou o setor: fica sem obras.
+void carregarObras(int idSetor, const String& json) {
+  int g = acharNoCatalogo(idSetor, true);
+  if (g < 0) {
+    Serial.println("Sem espaço para as obras do setor " + String(idSetor) + " (aumente MAX_SETORES)");
+    return;
+  }
+  ObrasDoSetor& destino = catalogo[g];
+
   JsonDocument doc;
-  if (deserializeJson(doc, json)) {
+  if (json.length() > 0 && deserializeJson(doc, json)) {
     Serial.println("JSON de obras inválido");
     return;
   }
 
-  int idMarcada = obraMarcada < qtdObras ? obras[obraMarcada].id : 0;   // para manter a mesma obra marcada
-
-  qtdObras = 0;
+  destino.qtd = 0;
   for (JsonObject o : doc["obras"].as<JsonArray>()) {
-    if (qtdObras >= MAX_OBRAS) break;
-    Obra& obra = obras[qtdObras];
+    if (destino.qtd >= MAX_OBRAS) break;
+    Obra& obra = destino.obras[destino.qtd];
     obra.id = o["id"] | 0;
     obra.nome = o["nome"] | "";
     obra.qtdCuriosidades = 0;
@@ -68,18 +91,24 @@ void carregarObras(const String& json) {
     obra.lng = o["lng"] | 0.0;
     Serial.printf("  obra %d %s (%.6f, %.6f), %d curiosidades\n",
                   obra.id, obra.nome.c_str(), obra.lat, obra.lng, obra.qtdCuriosidades);
-    qtdObras++;
+    destino.qtd++;
   }
-  Serial.printf("%d obras carregadas\n", qtdObras);
+  Serial.printf("Catálogo: %d obras do setor %d\n", destino.qtd, idSetor);
+
+  // se é o setor aberto na tela, atualiza o que está sendo mostrado
+  if (setorAberto == 0 || idSetor != setorAberto) return;
+  int idMarcada = obraMarcada < qtdObrasNaTela ? obrasNaTela[obraMarcada].id : 0;   // para manter a mesma obra marcada
+  copiarObrasDoSetorAberto();
+  precisaDesenhar = true;
 
   // a lista pode mudar: mantém a mesma obra marcada; se a obra aberta sumiu, volta (docs/ux.md)
   obraMarcada = 0;
-  for (int i = 0; i < qtdObras; i++) {
-    if (obras[i].id == idMarcada) obraMarcada = i;
+  for (int i = 0; i < qtdObrasNaTela; i++) {
+    if (obrasNaTela[i].id == idMarcada) obraMarcada = i;
   }
-  if (telaAtual == TELA_OBRA && (qtdObras == 0 || obras[obraMarcada].id != idMarcada)) {
+  if (telaAtual == TELA_OBRA && (qtdObrasNaTela == 0 || obrasNaTela[obraMarcada].id != idMarcada)) {
     voltarParaSetores();
-  } else if (qtdObras > 0 && curiosidadeAtual >= obras[obraMarcada].qtdCuriosidades) {
+  } else if (qtdObrasNaTela > 0 && curiosidadeAtual >= obrasNaTela[obraMarcada].qtdCuriosidades) {
     curiosidadeAtual = 0;
   }
 }
@@ -165,9 +194,10 @@ void recebeuMensagem(String& topico, String& conteudo) {
     }
     montarLista(idMarcado());   // a lista de próximos muda na hora
     precisaDesenhar = true;
-  } else if (setorAberto && topico == topicoObras(setorAberto)) {
-    carregarObras(conteudo);
-    precisaDesenhar = true;
+  } else if (topico.startsWith("museu/setores/") && topico.endsWith("/obras")) {
+    // museu/setores/{id}/obras: o id está entre "museu/setores/" (14 letras) e "/obras" (6 letras)
+    int idSetor = topico.substring(14, topico.length() - 6).toInt();
+    carregarObras(idSetor, conteudo);
   }
 }
 
@@ -194,14 +224,6 @@ void conectar() {
   mqtt.subscribe("museu/setores");
   mqtt.subscribe("museu/dispositivos");
   mqtt.subscribe("museu/posicao-teste");
+  mqtt.subscribe("museu/setores/+/obras");   // + = qualquer id: obras de todos os setores
   mqtt.subscribe("tela/4");   // alertas
-  setorAssinado = 0;   // sessão nova: o loop assina de novo as obras do setor aberto
-}
-
-// Chamado no loop: deixa assinadas só as obras do setor aberto.
-void sincronizarAssinatura() {
-  if (setorAssinado == setorAberto) return;
-  if (setorAssinado) mqtt.unsubscribe(topicoObras(setorAssinado));
-  if (setorAberto) mqtt.subscribe(topicoObras(setorAberto));   // a retida chega logo, em carregarObras()
-  setorAssinado = setorAberto;
 }

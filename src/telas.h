@@ -34,7 +34,7 @@ void desenharSetaBaixo(int y) {
 int qtdItens() {
   if (telaAtual == TELA_MENU) return 2;
   if (telaAtual == TELA_SETORES) return qtdVisiveis;
-  return qtdObras;
+  return qtdObrasNaTela;
 }
 
 String textoItem(int i) {
@@ -44,7 +44,7 @@ String textoItem(int i) {
     if (achouProximos) return setores[s].nome + "  " + String((int) distanciaAte(s)) + " m";
     return setores[s].nome;
   }
-  return obras[i].nome;
+  return obrasNaTela[i].nome;
 }
 
 void desenharMenu(String titulo, int marcado) {
@@ -227,7 +227,7 @@ void telaObras() {
 }
 
 void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
-  Obra& obra = obras[obraMarcada];
+  Obra& obra = obrasNaTela[obraMarcada];
 
   tela.fillScreen(GxEPD_WHITE);
   desenharMoldura();
