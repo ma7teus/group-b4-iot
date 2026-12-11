@@ -2,8 +2,9 @@
 // Usa: dados.h, localizacao.h (distanciaAte), bussola.h (anguloDaSeta, calibração)
 
 U8G2_FOR_ADAFRUIT_GFX fontes;
-// [PCB] pinagem da placa: CS=8, DC=13, RST=9, BUSY=10 (SCK=12, MOSI=11, ver setup)
-GxEPD2_290_T94_V2 modeloTela(8, 13, 9, 10);
+// CS, DC, RST, BUSY conforme a placa (PLACA_PROTOBOARD em dados.h); SCK=12, MOSI=11 nas duas
+GxEPD2_290_T94_V2 modeloTela(PLACA_PROTOBOARD ? 10 : 8,  PLACA_PROTOBOARD ? 14 : 13,
+                             PLACA_PROTOBOARD ? 15 : 9,  PLACA_PROTOBOARD ? 16 : 10);
 GxEPD2_BW<GxEPD2_290_T94_V2, GxEPD2_290_T94_V2::HEIGHT> tela(modeloTela);
 
 

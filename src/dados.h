@@ -1,6 +1,13 @@
 // dados.h: o estado do navegador que vários arquivos usam: setores, obras, em que tela está e o alerta aberto.
 // Vem primeiro. Variável usada por um arquivo só fica nele (ex.: posição em localizacao.h).
 
+// ===== Qual placa: muda a pinagem da tela, dos botões e da bússola de uma vez =====
+// true  = protótipo na protoboard: tela CS 10, DC 14, RST 15, BUSY 16; botões meio 5, cima 1,
+//         baixo 2, esquerda 3 (direto no GND); GY-271 SDA 8, SCL 9
+// false = PCB: tela CS 8, DC 13, RST 9, BUSY 10; joystick no soquete (comum no 17); GY-271 SDA 41, SCL 42
+// Gravar a versão errada deixa a tela em xadrez (os sinais da tela vão para os pinos errados).
+const bool PLACA_PROTOBOARD = true;
+
 // ===== [NOVO] dados carregados (variáveis globais) =====
 const int MAX_SETORES = 10;
 const int MAX_OBRAS = 10;

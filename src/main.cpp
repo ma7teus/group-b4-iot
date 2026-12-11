@@ -57,7 +57,7 @@ void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 3000) {}
   Serial.println("Navegador: telas passivas (etapa 2, dados pelo MQTT)");
-  prepararJoystick();                        // [PCB] GPIO17 vira o comum (GND) do joystick
+  prepararJoystick();                        // [PCB] GPIO17 vira o comum (GND) do joystick (na protoboard não faz nada)
   iniciarBussola();                          // [Bússola] GY-271 no I2C (pinos em bussola.h); sem ele segue sem seta
 
   // [PCB] o SPI padrão do S3 usa o GPIO 13 como MISO, que na placa é o DC da tela:

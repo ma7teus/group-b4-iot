@@ -15,15 +15,17 @@
 // do nome da trilha na PCB. O RST do módulo cai no GND (apertar não faz nada) e o SET
 // cai no GPIO4 (sem uso).
 const uint8_t PINO_COMUM_JOYSTICK = 17;   // COM do módulo
-GFButton botao(6);      // MID
-GFButton cima(16);      // UP
-GFButton baixo(5);      // DWN
-GFButton esquerda(15);  // LFT
+// protoboard: botões soltos no 5, 1, 2, 3 (direto no GND); PCB: joystick (MID 6, UP 16, DWN 5, LFT 15)
+GFButton botao(PLACA_PROTOBOARD ? 5 : 6);         // MID
+GFButton cima(PLACA_PROTOBOARD ? 1 : 16);         // UP
+GFButton baixo(PLACA_PROTOBOARD ? 2 : 5);         // DWN
+GFButton esquerda(PLACA_PROTOBOARD ? 3 : 15);     // LFT
 // direita (RHT) = GPIO7: sem uso no firmware hoje
 
 // Chamar no começo do setup(), antes de ler os botões: o GPIO17 em nível baixo faz o papel
 // do GND no lado comum das chaves; os GPIOs dos botões já têm pull-up (GFButton).
 void prepararJoystick() {
+  if (PLACA_PROTOBOARD) return;   // na protoboard os botões já vão direto no GND
   pinMode(PINO_COMUM_JOYSTICK, OUTPUT);
   digitalWrite(PINO_COMUM_JOYSTICK, LOW);
 }

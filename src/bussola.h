@@ -1,5 +1,6 @@
 // bussola.h: [Bússola] GY-271 (magnetômetro) no I2C: na protoboard SDA no GPIO 8 e SCL no GPIO 9;
 // na PCB (soquete MAG1) SDA no GPIO 41 e SCL no GPIO 42 (lá o 8 e o 9 são o CS e o RST da tela).
+// A placa se escolhe em PLACA_PROTOBOARD (dados.h).
 // Dá o rumo para onde o navegador aponta (o "para cima" da tela) e a direção de cada setor, para a
 // seta da tela Setores próximos. Sem o sensor, ou sem calibrar, tudo funciona igual, só sem a seta.
 // Vem do TesteGY271.ino: detecta o chip do mesmo jeito e usa a mesma calibração salva na flash
@@ -7,11 +8,8 @@
 // Usa: dados.h, localizacao.h (minhaLat/minhaLng, setores)
 
 const bool USAR_BUSSOLA = true;
-// true = protótipo na protoboard (SDA 8, SCL 9); false = PCB (SDA 41, SCL 42).
-// Cuidado: na PCB o 8 e o 9 são da tela; gravar a PCB com true deixa a bússola e a tela brigando.
-const bool BUSSOLA_NA_PROTOBOARD = false;
-const int PINO_SDA_BUSSOLA = BUSSOLA_NA_PROTOBOARD ? 8 : 41;
-const int PINO_SCL_BUSSOLA = BUSSOLA_NA_PROTOBOARD ? 9 : 42;
+const int PINO_SDA_BUSSOLA = PLACA_PROTOBOARD ? 8 : 41;
+const int PINO_SCL_BUSSOLA = PLACA_PROTOBOARD ? 9 : 42;
 const float DECLINACAO = -23.0;    // graus; Rio ~ -23 (negativo = oeste)
 // Ângulo entre o eixo X do GY-271 e o "para cima" da tela, com a placa montada. Medir uma vez:
 // aponte o topo da tela para o norte (pelo celular) e veja o "rumo" no Serial; o ajuste é 360 - rumo.
