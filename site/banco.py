@@ -44,6 +44,14 @@ def atualizar_status(dispositivo, bateria):
     )
 
 
+def registrar_posicao(dispositivo, setor):
+    """O navegador diz em que setor está (calculado por ele, pela posição do Google e o raio do setor).
+    setor 0 = fora de qualquer setor: só atualiza o último contato."""
+    executar("UPDATE dispositivos SET ultimo_contato = now() WHERE id = %s", (dispositivo,))
+    if setor:
+        executar("INSERT INTO posicoes (dispositivo_id, setor_id) VALUES (%s, %s)", (dispositivo, setor))
+
+
 def registrar_scan(dispositivo, leituras):
     """leituras = [{"id": "fda50693-a4e2-...", "rssi": -60}, ...]
     "id" é o UUID do beacon (BLE) ou o BSSID do roteador (WiFi).

@@ -386,7 +386,7 @@ def remover_beacon(beacon_id):
 @app.get("/obras")
 def obras():
     lista = banco.consultar("""
-        SELECT o.id, o.nome, o.curiosidades, st.nome AS setor
+        SELECT o.id, o.nome, o.curiosidades, o.x_pct, o.y_pct, st.nome AS setor
         FROM obras o JOIN setores st ON st.id = o.setor_id ORDER BY st.nome, o.id
     """)
     return render_template("obras.html", obras=lista, setores=lista_setores(),
@@ -398,13 +398,17 @@ def cadastrar_obra():
     nome = request.form.get("nome", "").strip()
     setor = request.form.get("setor")
     curiosidades = [linha.strip() for linha in request.form.get("curiosidades", "").splitlines() if linha.strip()]
+    x = request.form.get("x_pct", "").strip() or None
+    y = request.form.get("y_pct", "").strip() or None
     if not nome or len(nome) > MAX_NOME:
         flash(f"Dê um nome à obra, com até {MAX_NOME} letras.", "err")
     elif not setor:
         flash("Cadastre um setor primeiro.", "err")
+    elif (x is None) != (y is None):
+        flash("Preencha X e Y da planta, ou deixe os dois vazios.", "err")
     else:
-        banco.executar("INSERT INTO obras (setor_id, nome, curiosidades) VALUES (%s, %s, %s)",
-                       (setor, nome, curiosidades))
+        banco.executar("INSERT INTO obras (setor_id, nome, curiosidades, x_pct, y_pct) VALUES (%s, %s, %s, %s, %s)",
+                       (setor, nome, curiosidades, x, y))
         mqtt_navegador.publicar_obras(int(setor))
         flash(f"{nome} adicionada.", "ok")
     return voltar("obras")

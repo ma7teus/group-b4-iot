@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS obras (
   nome          TEXT NOT NULL CHECK (char_length(nome) <= 12),
   curiosidades  TEXT[] NOT NULL DEFAULT '{}'
 );
+-- Posição da obra na planta (mesmo sistema dos setores). Vazia = usa a posição do setor.
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS x_pct NUMERIC(5,2) CHECK (x_pct BETWEEN 0 AND 100);
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS y_pct NUMERIC(5,2) CHECK (y_pct BETWEEN 0 AND 100);
 
 -- Eventos com horário marcado; o fim gera "encerra em 30 minutos"
 CREATE TABLE IF NOT EXISTS eventos (

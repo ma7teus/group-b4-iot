@@ -28,6 +28,7 @@ def on_connect(cliente, dados_usuario, flags, codigo):
     print("MQTT conectado", flush=True)
     cliente.subscribe("museu/+/status")
     cliente.subscribe("museu/+/scan")
+    cliente.subscribe("museu/+/posicao")
     cliente.subscribe(TOPICO_ESCOLHA)
     try:  # a cada conexão (e ao iniciar o site), republica o estado do museu
         publicar_tudo()
@@ -59,7 +60,7 @@ def on_message(cliente, dados_usuario, mensagem):
     if mensagem.topic == TOPICO_ESCOLHA:
         receber_escolha(mensagem)
         return
-    # tópico: museu/NAV-01/status  ou  museu/NAV-01/scan
+    # tópico: museu/NAV-01/status, museu/NAV-01/scan ou museu/NAV-01/posicao
     _, dispositivo, tipo = mensagem.topic.split("/")
     texto_recebido = mensagem.payload.decode("UTF-8")
     try:
@@ -70,6 +71,8 @@ def on_message(cliente, dados_usuario, mensagem):
     try:
         if tipo == "status" and "bateria" in dados:
             banco.atualizar_status(dispositivo, dados["bateria"])
+        elif tipo == "posicao":
+            banco.registrar_posicao(dispositivo, int(dados.get("setor") or 0))
         elif tipo == "scan":
             banco.registrar_scan(dispositivo, dados.get("beacons", []))
     except Exception as erro:
@@ -139,9 +142,17 @@ def publicar_setores():
 
 
 def publicar_obras(setor_id):
-    """museu/setores/{id}/obras: {"obras": [{"id", "nome", "curiosidades": ["..."]}]}."""
-    obras = banco.consultar("SELECT id, nome, curiosidades FROM obras WHERE setor_id = %s ORDER BY id",
-                            (setor_id,))
+    """museu/setores/{id}/obras: {"obras": [{"id", "nome", "lat", "lng", "curiosidades": ["..."]}]}.
+    lat/lng vêm da posição da obra na planta; obra sem posição usa a do setor. Com elas o ESP
+    calcula sozinho as obras mais perto ("Obras perto de mim")."""
+    obras = banco.consultar("""
+        SELECT o.id, o.nome,
+               round(planta_lat(coalesce(o.y_pct, s.y_pct))::numeric, 6)::float AS lat,
+               round(planta_lon(coalesce(o.x_pct, s.x_pct))::numeric, 6)::float AS lng,
+               o.curiosidades
+        FROM obras o JOIN setores s ON s.id = o.setor_id
+        WHERE o.setor_id = %s ORDER BY o.id
+    """, (setor_id,))
     publicar(f"museu/setores/{setor_id}/obras", {"obras": obras}, retida=True)
 
 

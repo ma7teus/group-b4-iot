@@ -11,11 +11,12 @@ INSERT INTO setores (nome, ala, x_pct, y_pct, raio) VALUES
   ('Ciências', 'Oeste', 22, 45, 30),
   ('Auditório', 'Oeste', 22, 78, 20);
 
-INSERT INTO obras (setor_id, nome, curiosidades) VALUES
-  (2, 'Abaporu', ARRAY['Pintado por Tarsila do Amaral em 1928.', 'Inspirou o Manifesto Antropófago.']),
-  (2, 'Operários', ARRAY['Tarsila pintou 51 rostos de trabalhadores.']),
-  (3, 'Pêndulo', ARRAY['Mostra que a Terra gira: o plano do balanço muda devagar ao longo do dia.']),
-  (3, 'Telescópio', ARRAY['Galileu usou um parecido para ver as luas de Júpiter.', 'Aumentava só 20 vezes.']);
+-- x_pct, y_pct da obra: posição na planta, perto do setor. Vazia = usa a do setor.
+INSERT INTO obras (setor_id, nome, curiosidades, x_pct, y_pct) VALUES
+  (2, 'Abaporu', ARRAY['Pintado por Tarsila do Amaral em 1928.', 'Inspirou o Manifesto Antropófago.'], 74, 40),
+  (2, 'Operários', ARRAY['Tarsila pintou 51 rostos de trabalhadores.'], 82, 50),
+  (3, 'Pêndulo', ARRAY['Mostra que a Terra gira: o plano do balanço muda devagar ao longo do dia.'], 18, 40),
+  (3, 'Telescópio', ARRAY['Galileu usou um parecido para ver as luas de Júpiter.', 'Aumentava só 20 vezes.'], 26, 50);
 
 -- O primeiro UUID é o do beacon usado na Prática 3; os outros são inventados.
 INSERT INTO beacons (identificador, setor_id, tipo, rssi_1m) VALUES

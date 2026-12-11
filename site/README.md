@@ -38,12 +38,13 @@ Segue o plano do Mateus em [`docs/requisitos-tecnicos.md`](../docs/requisitos-te
 | Tópico | Direção | Conteúdo | Republicado quando |
 |---|---|---|---|
 | `museu/setores` | site → ESP (retida) | `{"setores": [{"id": 2, "nome": "Arte Moderna", "lat": -22.98, "lng": -43.23, "raio": 30}]}` | setor criado ou removido |
-| `museu/setores/{id}/obras` | site → ESP (retida) | `{"obras": [{"id": 1, "nome": "Abaporu", "curiosidades": ["Pintado por Tarsila..."]}]}` | obra criada ou removida no setor |
+| `museu/setores/{id}/obras` | site → ESP (retida) | `{"obras": [{"id": 1, "nome": "Abaporu", "lat": -22.980046, "lng": -43.232713, "curiosidades": ["Pintado por Tarsila..."]}]}` | obra criada ou removida no setor |
 | `museu/dispositivos` | site → ESP (retida) | `{"dispositivos": [{"mac": "24:6F:28:A1:00:01", "id": "NAV-01", "nome": "Ana Souza", "grupo": "Família Souza"}]}` | navegador cadastrado ou removido, empréstimo começa ou termina |
 | `museu/{id}/status` | ESP → site | `{"bateria": 87}` | |
 | `museu/{id}/scan` | ESP → site | `{"beacons": [{"id": "fda50693-a4e2-4fb1-afcf-c6eb07647825", "rssi": -61}]}` | |
 
-- `lat`/`lng` saem da posição do setor na planta (`x_pct`, `y_pct`) convertida pelos cantos de `museu.planta`; ficam `null` enquanto o setor não tem posição.
+- `lat`/`lng` saem da posição na planta (`x_pct`, `y_pct`) convertida pelos cantos de `museu.planta`; ficam `null` enquanto o setor não tem posição. Obra sem posição própria usa a do setor.
+- “Obras perto de mim” fica todo no ESP: ele pega a própria posição pelo WiFi, assina as obras dos setores dentro do raio e ordena pela distância. A geolocalização erra uns 13 m, então a lista separa salas e alas, não obras vizinhas.
 - Em `museu/dispositivos`, navegador sem empréstimo vai com `nome` e `grupo` vazios.
 - Nomes de setor, obra e visitante têm no máximo 12 letras (o ePaper não quebra linha).
 - Removendo um setor, o site apaga a retida de `museu/setores/{id}/obras` (mensagem vazia, retida).
@@ -51,7 +52,7 @@ Segue o plano do Mateus em [`docs/requisitos-tecnicos.md`](../docs/requisitos-te
 
 Para ver o que o ESP recebe: no MQTTX, assine `museu/#`. Para testar sem o ESP, publique as mensagens `status` e `scan` pelo MQTTX.
 
-## Alertas na tela do ESP
+## Alertas na tela do ESP (`tela/4`)
 
 Ao cadastrar um evento em `/eventos`, o site publica o alerta no MQTT e o ESP mostra na tela.
 
