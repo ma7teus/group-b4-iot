@@ -8,6 +8,23 @@ GxEPD2_290_T94_V2 modeloTela(PLACA_PROTOBOARD ? 10 : 8,  PLACA_PROTOBOARD ? 14 :
 GxEPD2_BW<GxEPD2_290_T94_V2, GxEPD2_290_T94_V2::HEIGHT> tela(modeloTela);
 
 
+// ===== mandar o desenho para o ePaper =====
+// A atualização parcial (rápida, sem piscar) vai deixando "fantasmas" dos desenhos anteriores.
+// Por isso, a cada ATUALIZACOES_ATE_LIMPAR parciais, faz uma completa (pisca uns 2 s e limpa tudo).
+const int ATUALIZACOES_ATE_LIMPAR = 8;
+int parciaisDesdeLimpeza = 0;
+
+void mostrarNaTela() {
+  if (parciaisDesdeLimpeza >= ATUALIZACOES_ATE_LIMPAR) {
+    tela.display(false);          // completa: limpa os fantasmas
+    parciaisDesdeLimpeza = 0;
+  } else {
+    tela.display(true);           // parcial
+    parciaisDesdeLimpeza++;
+  }
+}
+
+
 // ===== [Luis] desenhos reutilizados =====
 void desenharMoldura() {
   tela.drawRect(4, 4, 288, 120, GxEPD_BLACK);
@@ -198,7 +215,7 @@ void quebrarTexto(String texto) {
 void telaMenu() {
   desenharMenu("Menu:", opcaoMenu);
   escreverDica(20, "Cima/baixo: escolher    Clique: entrar");
-  tela.display(true);
+  mostrarNaTela();
 }
 
 // [Mapa] Setores próximos como mini mapa: as bordas da área são os extremos dos pontos (este ESP e os
@@ -264,14 +281,14 @@ void telaSetores() {
     tela.drawLine(10, 22, 286, 22, GxEPD_BLACK);
     desenharMapa();
     escreverDica(20, "Cima/baixo   Clique: entrar   Esq: menu");
-    tela.display(true);
+    mostrarNaTela();
     return;
   }
   String titulo = "Setores:";
   if (soProximos) titulo = achouProximos ? "Setores próximos:" : "Nenhum perto. Todos:";
   desenharMenu(titulo, setorMarcado);
   escreverDica(20, "Cima/baixo   Clique: entrar   Esq: menu");
-  tela.display(true);
+  mostrarNaTela();
 }
 
 void telaObras() {
@@ -279,7 +296,7 @@ void telaObras() {
   String qtd = qtdObrasNaTela == 1 ? "1 obra" : String(qtdObrasNaTela) + " obras";
   desenharMenu(setor.nome, obraMarcada, qtd, setor.resumo);
   escreverDica(20, "Cima/baixo   Clique: abrir   Esq: voltar");
-  tela.display(true);
+  mostrarNaTela();
 }
 
 void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
@@ -329,7 +346,7 @@ void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
     posicao = " (" + String(paginaObra + 1) + "/" + String(paginas) + ")";
   }
   escreverDica(16, rotulo + posicao + "   Cima/baixo   Esq: voltar");
-  tela.display(true);
+  mostrarNaTela();
 }
 
 // ===== [Luis] alertas: telas 1 e 2 do telas_wepaper_mqtt.cpp =====
@@ -423,7 +440,7 @@ void telaAlerta() {
     escreverLinha(74, "está a " + textoDistancia(alertaValor));
     escreverLinha(93, "de você!");
     escreverDica(110, "Clique: fechar");
-    tela.display(true);
+    mostrarNaTela();
     return;
   }
 
@@ -439,7 +456,7 @@ void telaAlerta() {
     escreverLinha(93, "há tempo!");
   }
   escreverDica(110, "Clique: fechar");
-  tela.display(true);
+  mostrarNaTela();
 }
 
 // ===== [Bússola] calibração do GY-271 =====
@@ -490,7 +507,7 @@ void telaCalibrar() {
     fontes.print("Afaste celular, notebook e ímãs.");
     escreverDica(20, "Clique: tentar de novo   Esq: menu");
   }
-  tela.display(true);
+  mostrarNaTela();
 }
 
 // qualquer gesto com um alerta aberto só fecha o alerta e volta para a tela de antes
