@@ -1,5 +1,5 @@
 // espnow.h: proximidade entre navegadores (beacon ESP-NOW) e o alerta "dispositivo perto".
-// Usa: dados.h, mqtt.h (buscarDispositivo)
+// Usa: dados.h, conexao_mqtt.h (buscarDispositivo)
 
 // docs/requisitos-tecnicos.md, seção 2. Os valores de RSSI são iniciais: calibrar com as placas.
 const bool USAR_ESPNOW = true;
@@ -154,7 +154,9 @@ void verificarVizinhos() {
     portEXIT_CRITICAL(&vizinhosMux);
 
     Vizinho& v = vizinhos[i];
-    bool vivo = (int32_t)(agora - lastSeen) < (int32_t)TIMEOUT_MS;
+    // durante o scan da posição (e logo depois) o rádio esteve surdo: não conta como "se afastou"
+    uint32_t ouvido = (int32_t)(fimDoScan - lastSeen) > 0 ? fimDoScan : lastSeen;
+    bool vivo = escaneando || (int32_t)(agora - ouvido) < (int32_t)TIMEOUT_MS;
     String macTexto = textoMac(mac);
 
     // detecção de proximidade com histerese

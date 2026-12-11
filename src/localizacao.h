@@ -50,10 +50,11 @@ void montarLista(int idParaMarcar) {
 
 
 // ===== [Aviv] localização via WiFi + API do Google =====
-bool montarBodyGoogle(String& body) {
-  int n = WiFi.scanNetworks();
+// n = resultado do scan (WiFi.scanComplete)
+bool montarBodyGoogle(int n, String& body) {
   if (n <= 0) {
     Serial.println("Nenhuma rede encontrada");
+    WiFi.scanDelete();
     return false;
   }
 
@@ -103,19 +104,48 @@ bool consultarGoogle(const String& body, double& lat, double& lng, float& accura
   return true;
 }
 
-// [Menu] pergunta ao Google onde estamos; se falhar, fica com a posição anterior.
-// shortcut: só ao escolher "Setores próximos" (leva uns 3 s); atualizar de tempos em tempos fica para depois.
-void atualizarPosicao() {
-  if (posicaoSimulada) {
-    Serial.printf("Usando a posição simulada (%.6f, %.6f)\n", minhaLat, minhaLng);
-    return;
+// ===== [Posição] atualizada sozinha a cada 2 min =====
+// O scan do WiFi roda em segundo plano (WiFi.scanNetworks(true)); só a consulta ao Google (~1 s) trava
+// o loop. A cada posição nova o navegador publica o setor onde está (publicarPosicao, conexao_mqtt.h).
+// Se o Google falhar, fica com a posição anterior.
+const uint32_t INTERVALO_POSICAO_MS = 120000;
+bool escaneando = false;    // scan rodando: o rádio troca de canal e o ESP-NOW fica surdo (ver espnow.h)
+uint32_t fimDoScan = 0;
+bool posicaoAgora = true;   // atualizar já: no boot e quando chega uma posição simulada
+
+// setor onde estou: o mais perto com a posição dentro do raio (0 = nenhum ou posição desconhecida)
+int setorOndeEstou() {
+  if (minhaLat == 0) return 0;
+  int melhor = -1;
+  for (int i = 0; i < qtdSetores; i++) {
+    if (setores[i].lat == 0 || distanciaAte(i) > setores[i].raio) continue;
+    if (melhor < 0 || distanciaAte(i) < distanciaAte(melhor)) melhor = i;
   }
-  String body;
-  double lat, lng;
-  float precisao;
-  if (montarBodyGoogle(body) && consultarGoogle(body, lat, lng, precisao)) {
-    minhaLat = lat;
-    minhaLng = lng;
-    Serial.printf("Estou em (%.6f, %.6f), precisão %.0f m\n", lat, lng, precisao);
+  return melhor < 0 ? 0 : setores[melhor].id;
+}
+
+// chamado no loop; devolve true quando tem posição nova (para publicar e redesenhar)
+bool acompanharPosicao() {
+  static uint32_t ultima = 0;
+  if (escaneando) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) return false;
+    escaneando = false;
+    String body;
+    double lat, lng;
+    float precisao;
+    if (montarBodyGoogle(n, body) && consultarGoogle(body, lat, lng, precisao) && !posicaoSimulada) {
+      minhaLat = lat;
+      minhaLng = lng;
+      Serial.printf("Estou em (%.6f, %.6f), precisão %.0f m\n", lat, lng, precisao);
+    }
+    fimDoScan = millis();
+    return true;   // publica mesmo se o Google falhou: o site atualiza o "visto agora"
   }
+  if (!posicaoAgora && millis() - ultima < INTERVALO_POSICAO_MS) return false;
+  posicaoAgora = false;
+  ultima = millis();
+  if (posicaoSimulada) return true;
+  escaneando = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
+  return false;
 }
