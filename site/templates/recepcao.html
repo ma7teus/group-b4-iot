@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block titulo %}Recepção{% endblock %}
+{% block conteudo %}
+<div>
+  <h1>Recepção</h1>
+  <p class="muted">Entregue um navegador ao visitante na entrada e receba de volta na saída.</p>
+</div>
+
+<section>
+  <h2>Entregar navegador</h2>
+  <form method="post" action="{{ url_for('entregar_navegador') }}">
+    <div class="row">
+      <label for="nome">Nome do visitante<input id="nome" name="nome" required maxlength="12" autocomplete="off"></label>
+      <label for="idioma">Idioma
+        <select id="idioma" name="idioma">{% for codigo, nome in IDIOMAS.items() %}<option value="{{ codigo }}">{{ nome }}</option>{% endfor %}</select>
+      </label>
+      <label for="dispositivo">Navegador
+        <select id="dispositivo" name="dispositivo">
+        {% for d in livres %}<option value="{{ d.id }}">{{ d.id }} · bateria {{ d.bateria if d.bateria is not none else '?' }}%</option>
+        {% else %}<option value="">Nenhum livre</option>{% endfor %}
+        </select>
+      </label>
+      <label for="grupo">Grupo (opcional)<input id="grupo" name="grupo" list="grupos" autocomplete="off" placeholder="Ex.: Família Souza"></label>
+    </div>
+    <datalist id="grupos">{% for g in grupos %}<option value="{{ g }}"></option>{% endfor %}</datalist>
+    <p class="muted" style="margin:0;font-size:.85rem">Quem está no mesmo grupo recebe o aviso “o dispositivo de Fulano está a 100 metros de você”.</p>
+    <div class="actions"><button type="submit">Entregar</button></div>
+  </form>
+</section>
+
+<section>
+  <h2>Em visita agora <span class="muted">({{ em_visita | length }})</span></h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Visitante</th><th>Navegador</th><th>Idioma</th><th>Grupo</th><th>Desde</th><th class="r"></th></tr></thead>
+    <tbody>
+    {% for s in em_visita %}
+      <tr><td>{{ s.nome }}</td><td class="mono">{{ s.dispositivo_id }}</td><td>{{ IDIOMAS.get(s.idioma.strip(), s.idioma) }}</td>
+        <td>{{ s.grupo or '—' }}</td><td>{{ s.inicio | hora }}</td>
+        <td class="r"><form class="inline" method="post" action="{{ url_for('receber_navegador', sessao_id=s.id) }}"><button type="submit" class="link">Receber de volta</button></form></td></tr>
+    {% else %}
+      <tr><td colspan="6" class="empty">Ninguém com navegador agora.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Devolvidos hoje</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Visitante</th><th>Navegador</th><th>Entrada</th><th>Saída</th></tr></thead>
+    <tbody>
+    {% for s in devolvidos %}
+      <tr><td>{{ s.nome }}</td><td class="mono">{{ s.dispositivo_id }}</td><td>{{ s.inicio | hora }}</td><td>{{ s.fim | hora }}</td></tr>
+    {% else %}
+      <tr><td colspan="4" class="empty">Nenhuma devolução hoje.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

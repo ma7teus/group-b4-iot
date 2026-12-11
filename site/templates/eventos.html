@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% block titulo %}Eventos{% endblock %}
+{% block conteudo %}
+<div>
+  <h1>Eventos</h1>
+  <p class="muted">Atividades com horário marcado. Os navegadores mostram “Evento X está a 300 metros de você” e, 30 minutos antes do fim, “Evento X encerra em 30 minutos, visite enquanto há tempo!”.</p>
+</div>
+
+<section>
+  <h2>Novo evento</h2>
+  <form method="post" action="{{ url_for('cadastrar_evento') }}">
+    <div class="row">
+      <label for="titulo">Título<input id="titulo" name="titulo" required autocomplete="off" placeholder="Ex.: Visita guiada"></label>
+      <label for="setor">Setor<select id="setor" name="setor">{% for s in setores %}<option value="{{ s.id }}">{{ s.nome }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="row">
+      <label for="inicio">Data e hora<input id="inicio" name="inicio" type="datetime-local" required></label>
+      <label for="duracao">Duração (min)<input id="duracao" name="duracao" type="number" min="5" step="5" value="60"></label>
+    </div>
+    <div class="actions"><button type="submit">Adicionar</button></div>
+  </form>
+</section>
+
+<section>
+  <h2>Alerta de fechamento do museu</h2>
+  <p class="muted">Manda para o navegador “Museu encerra em N minutos, visite enquanto há tempo!”. Não grava nada no banco.</p>
+  <form method="post" action="{{ url_for('alerta_fechamento') }}">
+    <div class="row">
+      <label for="minutos">Fecha em (min)<input id="minutos" name="minutos" type="number" min="1" max="120" step="1" value="30" required></label>
+    </div>
+    <div class="actions"><button type="submit">Enviar alerta de fechamento</button></div>
+  </form>
+</section>
+
+{% for titulo_secao, lista, vazio in [('Próximos', proximos, 'Nenhum evento marcado.'), ('Já aconteceram', passados, 'Nenhum ainda.')] %}
+<section>
+  <h2>{{ titulo_secao }} <span class="muted">({{ lista | length }})</span></h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Quando</th><th>Título</th><th>Setor</th><th>Duração</th><th class="r"></th></tr></thead>
+    <tbody>
+    {% for e in lista %}
+      <tr><td>{{ e.inicio | data }} {{ e.inicio | hora }}{% if e.acontecendo %} <span class="s-ok">acontecendo</span>{% endif %}</td>
+        <td>{{ e.titulo }}</td><td>{{ e.setor or '—' }}</td><td>{{ e.duracao_min }} min</td>
+        <td class="r">{% with acao=url_for('remover_evento', evento_id=e.id) %}{% include '_remover.html' %}{% endwith %}</td></tr>
+    {% else %}
+      <tr><td colspan="5" class="empty">{{ vazio }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endfor %}
+{% endblock %}
