@@ -47,6 +47,7 @@ void carregarSetores(const String& json) {
     Setor& setor = setores[qtdSetores];
     setor.id = s["id"] | 0;
     setor.nome = s["nome"] | "";
+    setor.resumo = s["resumo"] | "";
     setor.lat = s["lat"] | 0.0;   // null (setor sem posição) vira 0
     setor.lng = s["lng"] | 0.0;
     setor.raio = s["raio"] | 0;
@@ -83,6 +84,9 @@ void carregarObras(int idSetor, const String& json) {
     Obra& obra = destino.obras[destino.qtd];
     obra.id = o["id"] | 0;
     obra.nome = o["nome"] | "";
+    obra.artista = o["artista"] | "";
+    obra.ano = o["ano"] | "";
+    obra.descricao = o["descricao"] | "";
     obra.qtdCuriosidades = 0;
     for (JsonVariant c : o["curiosidades"].as<JsonArray>()) {
       if (obra.qtdCuriosidades >= MAX_CURIOSIDADES) break;
@@ -110,8 +114,8 @@ void carregarObras(int idSetor, const String& json) {
   }
   if (telaAtual == TELA_OBRA && (qtdObrasNaTela == 0 || obrasNaTela[obraMarcada].id != idMarcada)) {
     voltarParaSetores();
-  } else if (qtdObrasNaTela > 0 && curiosidadeAtual >= obrasNaTela[obraMarcada].qtdCuriosidades) {
-    curiosidadeAtual = 0;
+  } else if (qtdObrasNaTela > 0 && paginaObra >= qtdPaginas(obrasNaTela[obraMarcada])) {
+    paginaObra = 0;
   }
 }
 

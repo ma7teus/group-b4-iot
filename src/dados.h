@@ -9,6 +9,7 @@ const int MAX_CURIOSIDADES = 5;
 struct Setor {
   int id;
   String nome;
+  String resumo;     // frase curta da atração ("Foguetes e Planetas"); "" = sem resumo
   double lat, lng;   // [etapa 2] posição do setor (0 = sem posição na planta)
   int raio;          // metros
 };
@@ -16,10 +17,29 @@ struct Setor {
 struct Obra {
   int id;
   String nome;
+  String artista;    // "" = sem artista
+  String ano;        // texto: pode vir "1928", "séc. XV"...
+  String descricao;  // "" = sem descrição
   String curiosidades[MAX_CURIOSIDADES];
   int qtdCuriosidades;
   double lat, lng;   // [etapa 2] posição da obra (ou do setor, se ela não tiver)
 };
+
+// Páginas da tela Obra (cima/baixo troca): primeiro a descrição, se tiver, depois as curiosidades.
+int qtdPaginas(Obra& obra) {
+  int paginas = obra.qtdCuriosidades;
+  if (obra.descricao != "") paginas++;
+  return paginas;
+}
+
+String textoPagina(Obra& obra, int pagina) {
+  if (obra.descricao != "") {
+    if (pagina == 0) return obra.descricao;
+    pagina--;   // as curiosidades começam na página 1
+  }
+  if (pagina < obra.qtdCuriosidades) return obra.curiosidades[pagina];
+  return "";
+}
 
 Setor setores[MAX_SETORES];
 int qtdSetores = 0;
@@ -49,7 +69,7 @@ int telaAtual = TELA_MENU;
 int opcaoMenu = 0;       // 0 = Todos os setores, 1 = Setores próximos
 int setorMarcado = 0;    // posição em visiveis[]
 int obraMarcada = 0;
-int curiosidadeAtual = 0;
+int paginaObra = 0;      // página aberta na tela Obra (descrição e curiosidades)
 bool precisaDesenhar = false;
 
 // [Alertas] alerta aberto por cima da navegação
@@ -78,6 +98,13 @@ int acharNoCatalogo(int idSetor, bool criar) {
   catalogo[qtdCatalogo].qtd = 0;
   qtdCatalogo++;
   return qtdCatalogo - 1;
+}
+
+// quantas obras o setor tem no catálogo (0 se o site ainda não mandou)
+int qtdObrasDoSetor(int idSetor) {
+  int g = acharNoCatalogo(idSetor, false);
+  if (g < 0) return 0;
+  return catalogo[g].qtd;
 }
 
 // copia de catalogo[] para obrasNaTela[] as obras do setor aberto

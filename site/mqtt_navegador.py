@@ -131,30 +131,43 @@ def enviar_alerta_fechamento(minutos):
 # mesmo que o ESP ligue depois. Quando algo muda, o site republica no mesmo tópico.
 
 # Setores e obras vêm das tabelas oficiais: public.atracoes (cada atração é um "setor" no ESP)
-# e public.obra (ligada à atração pelo nome, em obra.atracao). O formato do JSON não mudou.
+# e public.obra (ligada à atração pelo nome, em obra.atracao).
 RAIO_PADRAO = 30   # metros, para atração com raio vazio
+# O ePaper mostra umas 4 a 5 linhas por página: textos maiores são cortados aqui (também mantém
+# cada mensagem abaixo dos 4 KB que o ESP aceita).
+MAX_TEXTO = 200
+
+
+def texto_curto(texto):
+    texto = " ".join((texto or "").split())   # tira quebras de linha e espaços repetidos
+    if len(texto) <= MAX_TEXTO:
+        return texto
+    return texto[:MAX_TEXTO - 3].rsplit(" ", 1)[0] + "..."
 
 
 def publicar_setores():
-    """museu/setores: {"setores": [{"id", "nome", "lat", "lng", "raio"}]}.
+    """museu/setores: {"setores": [{"id", "nome", "resumo", "lat", "lng", "raio"}]}.
     lat/lng vêm da posição da atração na planta (coordenada_x, coordenada_y em %); null se não tiver."""
     setores = banco.consultar("""
-        SELECT id, nome,
+        SELECT id, nome, coalesce(resumo, '') AS resumo,
                round(museu.planta_lat(coordenada_y)::numeric, 6)::float AS lat,
                round(museu.planta_lon(coordenada_x)::numeric, 6)::float AS lng,
                coalesce(raio, %s)::int AS raio
         FROM public.atracoes ORDER BY id
     """, (RAIO_PADRAO,))
+    for s in setores:
+        s["resumo"] = texto_curto(s["resumo"])
     publicar("museu/setores", {"setores": setores}, retida=True)
 
 
 def publicar_obras(setor_id):
-    """museu/setores/{id}/obras: {"obras": [{"id", "nome", "lat", "lng", "curiosidades": ["..."]}]}.
+    """museu/setores/{id}/obras:
+    {"obras": [{"id", "nome", "artista", "ano", "descricao", "lat", "lng", "curiosidades": ["..."]}]}.
     {id} é o id da atração. lat/lng vêm da posição da obra na planta; obra sem posição usa a da
     atração (com elas o ESP calcula sozinho as obras mais perto). public.obra tem as curiosidades
-    num texto só: vira uma lista de 1; se estiver vazio, usa a descrição."""
+    num texto só: vira uma lista de 1 (vazia se não tiver)."""
     linhas = banco.consultar("""
-        SELECT o.id, o.titulo, o.curiosidades, o.descricao,
+        SELECT o.id, o.titulo, o.artista, o.ano, o.descricao, o.curiosidades,
                round(museu.planta_lat(coalesce(o.coordenada_y::numeric, a.coordenada_y))::numeric, 6)::float AS lat,
                round(museu.planta_lon(coalesce(o.coordenada_x::numeric, a.coordenada_x))::numeric, 6)::float AS lng
         FROM public.obra o
@@ -163,9 +176,12 @@ def publicar_obras(setor_id):
     """, (setor_id,))
     obras = []
     for o in linhas:
-        texto = (o["curiosidades"] or "").strip() or (o["descricao"] or "").strip()
-        obras.append({"id": o["id"], "nome": o["titulo"], "lat": o["lat"], "lng": o["lng"],
-                      "curiosidades": [texto] if texto else []})
+        curiosidade = texto_curto(o["curiosidades"])
+        obras.append({"id": o["id"], "nome": o["titulo"],
+                      "artista": (o["artista"] or "").strip(), "ano": (o["ano"] or "").strip(),
+                      "descricao": texto_curto(o["descricao"]),
+                      "lat": o["lat"], "lng": o["lng"],
+                      "curiosidades": [curiosidade] if curiosidade else []})
     publicar(f"museu/setores/{setor_id}/obras", {"obras": obras}, retida=True)
 
 

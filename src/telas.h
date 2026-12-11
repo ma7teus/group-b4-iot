@@ -42,21 +42,56 @@ String textoItem(int i) {
   if (telaAtual == TELA_MENU) return i == 0 ? "Todos os setores" : "Setores próximos";
   if (telaAtual == TELA_SETORES) {
     int s = visiveis[i];
-    if (achouProximos) return setores[s].nome + "  " + String((int) distanciaAte(s)) + " m";
-    return setores[s].nome;
+    String texto = setores[s].nome + " (" + String(qtdObrasDoSetor(setores[s].id)) + ")";   // (N) = obras
+    if (achouProximos) texto = texto + "  " + String((int) distanciaAte(s)) + " m";
+    return texto;
   }
   return obrasNaTela[i].nome;
 }
 
-void desenharMenu(String titulo, int marcado) {
+// corta o texto (na fonte atual) para caber na largura, terminando em "..."
+String cortarTexto(String texto, int largura) {
+  if (fontes.getUTF8Width(texto.c_str()) <= largura) return texto;
+  while (texto.length() > 0 && fontes.getUTF8Width((texto + "...").c_str()) > largura) {
+    texto.remove(texto.length() - 1);
+    while (texto.length() > 0 && (texto[texto.length() - 1] & 0xC0) == 0x80) {
+      texto.remove(texto.length() - 1);   // não corta uma letra acentuada pela metade (UTF-8)
+    }
+  }
+  return texto + "...";
+}
+
+// direita: texto pequeno alinhado à direita do título (ex.: "6 obras")
+// subtitulo: uma linha pequena embaixo do título (ex.: o resumo do setor); com ela cabem 2 itens, não 3
+void desenharMenu(String titulo, int marcado, String direita = "", String subtitulo = "") {
   tela.fillScreen(GxEPD_WHITE);
   desenharMoldura();
 
+  bool temSubtitulo = subtitulo != "";
+  int yTitulo = temSubtitulo ? 24 : 28;
+  int yLinha = temSubtitulo ? 44 : 36;
+  int itensNaTela = temSubtitulo ? 2 : 3;
+  int yPrimeiro = temSubtitulo ? 62 : 56;
+
+  int larguraDireita = 0;
+  if (direita != "") {
+    fontes.setFont( u8g2_font_helvR08_te );
+    larguraDireita = fontes.getUTF8Width(direita.c_str());
+    fontes.setCursor(282 - larguraDireita, yTitulo);
+    fontes.print(direita);
+  }
+
   fontes.setFont( u8g2_font_helvB12_te );
   fontes.setFontMode(1);
-  fontes.setCursor(20, 28);
-  fontes.print(titulo);
-  tela.drawLine(14, 36, 282, 36, GxEPD_BLACK);
+  fontes.setCursor(20, yTitulo);
+  fontes.print(cortarTexto(titulo, 256 - larguraDireita));
+
+  if (temSubtitulo) {
+    fontes.setFont( u8g2_font_helvR08_te );
+    fontes.setCursor(20, 38);
+    fontes.print(cortarTexto(subtitulo, 262));
+  }
+  tela.drawLine(14, yLinha, 282, yLinha, GxEPD_BLACK);
 
   int total = qtdItens();
   if (total == 0) {
@@ -66,17 +101,17 @@ void desenharMenu(String titulo, int marcado) {
     return;
   }
 
-  // cabem 3 itens; a lista rola para o item marcado ficar sempre visível
-  int inicio = marcado - 2;
+  // a lista rola para o item marcado ficar sempre visível
+  int inicio = marcado - (itensNaTela - 1);
   if (inicio < 0) {
     inicio = 0;
   }
 
   fontes.setFont( u8g2_font_helvB10_te );
-  for (int linha = 0; linha < 3; linha++) {
+  for (int linha = 0; linha < itensNaTela; linha++) {
     int i = inicio + linha;
     if (i < total) {
-      int y = 56 + linha * 18;
+      int y = yPrimeiro + linha * 18;
 
       // item marcado: bolinha preta à esquerda (como na tela 4 original do Luis)
       if (i == marcado) {
@@ -84,16 +119,16 @@ void desenharMenu(String titulo, int marcado) {
       }
 
       fontes.setCursor(40, y);
-      fontes.print(textoItem(i));
+      fontes.print(cortarTexto(textoItem(i), 226));
     }
   }
 
   // setas indicando que tem mais itens acima/abaixo
   if (inicio > 0) {
-    desenharSetaCima(45);
+    desenharSetaCima(yLinha + 9);
   }
-  if (inicio + 3 < total) {
-    desenharSetaBaixo(88);
+  if (inicio + itensNaTela < total) {
+    desenharSetaBaixo(yPrimeiro + (itensNaTela - 1) * 18 - 4);
   }
 }
 
@@ -222,7 +257,9 @@ void telaSetores() {
 }
 
 void telaObras() {
-  desenharMenu(setores[indiceDoSetor(setorAberto)].nome + ":", obraMarcada);
+  Setor& setor = setores[indiceDoSetor(setorAberto)];
+  String qtd = qtdObrasNaTela == 1 ? "1 obra" : String(qtdObrasNaTela) + " obras";
+  desenharMenu(setor.nome, obraMarcada, qtd, setor.resumo);
   escreverDica(20, "Cima/baixo   Clique: abrir   Esq: voltar");
   tela.display(true);
 }
@@ -237,28 +274,43 @@ void telaObra() {   // [Luis] estilo da tela 7 (detalhes da obra)
   fontes.setFont( u8g2_font_helvB12_te );
   fontes.setFontMode(1);
   fontes.setCursor(16, 26);
-  fontes.print(obra.nome);
-  tela.drawLine(14, 34, 282, 34, GxEPD_BLACK);
+  fontes.print(cortarTexto(obra.nome, 264));
 
-  // curiosidade atual, quebrada em linhas
-  if (obra.qtdCuriosidades == 0) {
-    quebrarTexto("Sem curiosidades cadastradas para esta obra.");
+  // artista e ano embaixo do nome ("Tarsila do Amaral, 1928"), se tiver
+  String autoria = obra.artista;
+  if (obra.ano != "") autoria = autoria == "" ? obra.ano : autoria + ", " + obra.ano;
+  int yLinha = 34;
+  if (autoria != "") {
+    fontes.setFont( u8g2_font_helvR08_te );
+    fontes.setCursor(16, 39);
+    fontes.print(cortarTexto(autoria, 264));
+    yLinha = 44;
+  }
+  tela.drawLine(14, yLinha, 282, yLinha, GxEPD_BLACK);
+
+  // página atual (descrição ou curiosidade), quebrada em linhas
+  int paginas = qtdPaginas(obra);
+  if (paginas == 0) {
+    quebrarTexto("Sem descrição nem curiosidades cadastradas para esta obra.");
   } else {
-    quebrarTexto(obra.curiosidades[curiosidadeAtual]);
+    quebrarTexto(textoPagina(obra, paginaObra));
   }
 
+  int linhasCabem = autoria != "" ? LINHAS_POR_TELA - 1 : LINHAS_POR_TELA;   // a autoria ocupa uma linha
   fontes.setFont( u8g2_font_helvR08_te );
-  for (int i = 0; i < LINHAS_POR_TELA && i < qtdLinhas; i++) {
-    fontes.setCursor(16, 50 + i * 12);
+  for (int i = 0; i < linhasCabem && i < qtdLinhas; i++) {
+    fontes.setCursor(16, yLinha + 16 + i * 12);
     fontes.print(linhasTexto[i]);
   }
 
-  // rodapé: posição da curiosidade e o que o botão faz
+  // rodapé: o que é a página, em qual estamos, e o que o botão faz
+  String rotulo = "Curiosidade";
+  if (obra.descricao != "" && paginaObra == 0) rotulo = "Sobre a obra";
   String posicao = "";
-  if (obra.qtdCuriosidades > 1) {
-    posicao = " (" + String(curiosidadeAtual + 1) + "/" + String(obra.qtdCuriosidades) + ")";
+  if (paginas > 1) {
+    posicao = " (" + String(paginaObra + 1) + "/" + String(paginas) + ")";
   }
-  escreverDica(16, "Cima/baixo: curiosidade" + posicao + "    Esq: voltar");
+  escreverDica(16, rotulo + posicao + "   Cima/baixo   Esq: voltar");
   tela.display(true);
 }
 
