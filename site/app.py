@@ -342,8 +342,9 @@ def cadastrar_setor():
 @app.post("/setores/<int:setor_id>/remover")
 def remover_setor(setor_id):
     banco.executar("DELETE FROM setores WHERE id = %s", (setor_id,))
+    # os ESPs recebem as atrações oficiais (public.atracoes), não museu.setores: o id deste setor
+    # não é o de uma atração, então não apaga a retida das obras aqui.
     mqtt_navegador.publicar_setores()
-    mqtt_navegador.apagar_obras(setor_id)
     flash("Setor removido.", "ok")
     return voltar("setores")
 

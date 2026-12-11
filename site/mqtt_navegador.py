@@ -130,29 +130,42 @@ def enviar_alerta_fechamento(minutos):
 # Mensagens retidas: o broker guarda a última de cada tópico e entrega a quem assinar,
 # mesmo que o ESP ligue depois. Quando algo muda, o site republica no mesmo tópico.
 
+# Setores e obras vêm das tabelas oficiais: public.atracoes (cada atração é um "setor" no ESP)
+# e public.obra (ligada à atração pelo nome, em obra.atracao). O formato do JSON não mudou.
+RAIO_PADRAO = 30   # metros, para atração com raio vazio
+
+
 def publicar_setores():
     """museu/setores: {"setores": [{"id", "nome", "lat", "lng", "raio"}]}.
-    lat/lng vêm da posição do setor na planta (x_pct, y_pct); null se ainda não foi preenchida."""
+    lat/lng vêm da posição da atração na planta (coordenada_x, coordenada_y em %); null se não tiver."""
     setores = banco.consultar("""
-        SELECT id, nome, round(planta_lat(y_pct)::numeric, 6)::float AS lat,
-               round(planta_lon(x_pct)::numeric, 6)::float AS lng, raio
-        FROM setores ORDER BY id
-    """)
+        SELECT id, nome,
+               round(museu.planta_lat(coordenada_y)::numeric, 6)::float AS lat,
+               round(museu.planta_lon(coordenada_x)::numeric, 6)::float AS lng,
+               coalesce(raio, %s)::int AS raio
+        FROM public.atracoes ORDER BY id
+    """, (RAIO_PADRAO,))
     publicar("museu/setores", {"setores": setores}, retida=True)
 
 
 def publicar_obras(setor_id):
     """museu/setores/{id}/obras: {"obras": [{"id", "nome", "lat", "lng", "curiosidades": ["..."]}]}.
-    lat/lng vêm da posição da obra na planta; obra sem posição usa a do setor. Com elas o ESP
-    calcula sozinho as obras mais perto ("Obras perto de mim")."""
-    obras = banco.consultar("""
-        SELECT o.id, o.nome,
-               round(planta_lat(coalesce(o.y_pct, s.y_pct))::numeric, 6)::float AS lat,
-               round(planta_lon(coalesce(o.x_pct, s.x_pct))::numeric, 6)::float AS lng,
-               o.curiosidades
-        FROM obras o JOIN setores s ON s.id = o.setor_id
-        WHERE o.setor_id = %s ORDER BY o.id
+    {id} é o id da atração. lat/lng vêm da posição da obra na planta; obra sem posição usa a da
+    atração (com elas o ESP calcula sozinho as obras mais perto). public.obra tem as curiosidades
+    num texto só: vira uma lista de 1; se estiver vazio, usa a descrição."""
+    linhas = banco.consultar("""
+        SELECT o.id, o.titulo, o.curiosidades, o.descricao,
+               round(museu.planta_lat(coalesce(o.coordenada_y::numeric, a.coordenada_y))::numeric, 6)::float AS lat,
+               round(museu.planta_lon(coalesce(o.coordenada_x::numeric, a.coordenada_x))::numeric, 6)::float AS lng
+        FROM public.obra o
+        JOIN public.atracoes a ON a.nome = o.atracao
+        WHERE a.id = %s ORDER BY o.id
     """, (setor_id,))
+    obras = []
+    for o in linhas:
+        texto = (o["curiosidades"] or "").strip() or (o["descricao"] or "").strip()
+        obras.append({"id": o["id"], "nome": o["titulo"], "lat": o["lat"], "lng": o["lng"],
+                      "curiosidades": [texto] if texto else []})
     publicar(f"museu/setores/{setor_id}/obras", {"obras": obras}, retida=True)
 
 
@@ -177,6 +190,6 @@ def publicar_dispositivos():
 
 def publicar_tudo():
     publicar_setores()
-    for setor in banco.consultar("SELECT id FROM setores"):
+    for setor in banco.consultar("SELECT id FROM public.atracoes"):
         publicar_obras(setor["id"])
     publicar_dispositivos()
