@@ -1,10 +1,32 @@
 // botoes.h: o que cada botão faz em cada tela (cima/baixo, clique do meio, esquerda volta).
 // Usa: dados.h, localizacao.h, telas.h (fecharAlerta)
 
-GFButton botao(5);
-GFButton cima(1);
-GFButton baixo(2);
-GFButton esquerda(3);
+// ===== [PCB] joystick 5D deitado sobre o soquete 1x8 =====
+// O módulo ("AVR game 5D rocker joystick") vem com pinos de 90° na borda curta. Na PCB ele
+// fica DEITADO (paralelo à placa, alavanca para a tampa), com pinos retos soldados no verso
+// e se estendendo para baixo, para fora da borda da placa.
+// Nessa posição a ordem dos pinos do módulo fica INVERTIDA em relação ao soquete da PCB:
+//
+//   soquete PCB (esq. -> dir.):  GND  GPIO4  GPIO6  GPIO7  GPIO15  GPIO5  GPIO16  GPIO17
+//   pino do módulo encaixado:    RST  SET    MID    RHT    LFT     DWN    UP      COM
+//
+// Então o COM (lado comum das chaves) cai no GPIO17, que vira o "terra" do joystick
+// (saída em nível baixo, ver prepararJoystick), e cada direção cai num GPIO diferente
+// do nome da trilha na PCB. O RST do módulo cai no GND (apertar não faz nada) e o SET
+// cai no GPIO4 (sem uso).
+const uint8_t PINO_COMUM_JOYSTICK = 17;   // COM do módulo
+GFButton botao(6);      // MID
+GFButton cima(16);      // UP
+GFButton baixo(5);      // DWN
+GFButton esquerda(15);  // LFT
+// direita (RHT) = GPIO7: sem uso no firmware hoje
+
+// Chamar no começo do setup(), antes de ler os botões: o GPIO17 em nível baixo faz o papel
+// do GND no lado comum das chaves; os GPIOs dos botões já têm pull-up (GFButton).
+void prepararJoystick() {
+  pinMode(PINO_COMUM_JOYSTICK, OUTPUT);
+  digitalWrite(PINO_COMUM_JOYSTICK, LOW);
+}
 
 
 // ===== [NOVO] o que cada gesto faz em cada tela =====
