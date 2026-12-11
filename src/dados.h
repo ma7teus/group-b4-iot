@@ -64,9 +64,11 @@ const int TELA_SETORES = 0;
 const int TELA_OBRAS   = 1;
 const int TELA_OBRA    = 2;
 const int TELA_MENU    = 3;
+const int TELA_CALIBRAR = 4;   // [Bússola] calibração do GY-271 (bussola.h)
 
 int telaAtual = TELA_MENU;
-int opcaoMenu = 0;       // 0 = Todos os setores, 1 = Setores próximos
+int opcaoMenu = 0;       // 0 = Todos os setores, 1 = Setores próximos, 2 = Calibrar bússola
+const int QTD_OPCOES_MENU = 3;
 int setorMarcado = 0;    // posição em visiveis[]
 int obraMarcada = 0;
 int paginaObra = 0;      // página aberta na tela Obra (descrição e curiosidades)

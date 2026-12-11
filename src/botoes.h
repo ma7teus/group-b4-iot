@@ -1,5 +1,5 @@
 // botoes.h: o que cada botão faz em cada tela (cima/baixo, clique do meio, esquerda volta).
-// Usa: dados.h, localizacao.h, telas.h (fecharAlerta)
+// Usa: dados.h, localizacao.h, bussola.h (calibração), telas.h (fecharAlerta)
 
 // ===== [PCB] joystick 5D deitado sobre o soquete 1x8 =====
 // O módulo ("AVR game 5D rocker joystick") vem com pinos de 90° na borda curta. Na PCB ele
@@ -35,7 +35,7 @@ void mover(int passo) {
   if (fecharAlerta()) return;
   int total = 0;
   int* marcado = nullptr;
-  if (telaAtual == TELA_MENU)    { total = 2;           marcado = &opcaoMenu; }
+  if (telaAtual == TELA_MENU)    { total = QTD_OPCOES_MENU; marcado = &opcaoMenu; }
   if (telaAtual == TELA_SETORES) { total = qtdVisiveis; marcado = &setorMarcado; }
   if (telaAtual == TELA_OBRAS)   { total = qtdObrasNaTela;    marcado = &obraMarcada; }
   if (telaAtual == TELA_OBRA)    { total = qtdPaginas(obrasNaTela[obraMarcada]); marcado = &paginaObra; }
@@ -52,7 +52,18 @@ void apertouMeio(GFButton& b) {
   if (fecharAlerta()) return;
   Serial.println("Clique");
 
-  if (telaAtual == TELA_MENU) {
+  if (telaAtual == TELA_MENU && opcaoMenu == 2) {
+    comecarCalibracao();          // [Bússola]
+    telaAtual = TELA_CALIBRAR;
+    precisaDesenhar = true;
+  } else if (telaAtual == TELA_CALIBRAR) {
+    if (estadoCal == CAL_FALHOU && chipBussola != BUSSOLA_NENHUMA) comecarCalibracao();   // tenta de novo
+    else if (estadoCal == CAL_PRONTA) {
+      estadoCal = CAL_PARADA;
+      telaAtual = TELA_MENU;
+      precisaDesenhar = true;
+    }
+  } else if (telaAtual == TELA_MENU) {
     soProximos = (opcaoMenu == 1);
     montarLista(0);
     telaAtual = TELA_SETORES;
@@ -84,6 +95,10 @@ void apertouEsquerda(GFButton& b) {
   } else if (telaAtual == TELA_OBRAS) {
     voltarParaSetores();         // volta com o mesmo setor marcado
   } else if (telaAtual == TELA_SETORES) {
+    telaAtual = TELA_MENU;
+    precisaDesenhar = true;
+  } else if (telaAtual == TELA_CALIBRAR) {
+    cancelarCalibracao();        // [Bússola] se estava girando, a calibração anterior continua
     telaAtual = TELA_MENU;
     precisaDesenhar = true;
   }

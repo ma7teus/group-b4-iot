@@ -1,5 +1,5 @@
 // telas.h: tudo que é desenhado no ePaper (menu, mapa, obra, alertas).
-// Usa: dados.h, localizacao.h (distanciaAte)
+// Usa: dados.h, localizacao.h (distanciaAte), bussola.h (anguloDaSeta, calibração)
 
 U8G2_FOR_ADAFRUIT_GFX fontes;
 // [PCB] pinagem da placa: CS=8, DC=13, RST=9, BUSY=10 (SCK=12, MOSI=11, ver setup)
@@ -33,13 +33,17 @@ void desenharSetaBaixo(int y) {
 
 // ===== [Luis, adaptado] menu com rolagem (Setores e Obras do setor) =====
 int qtdItens() {
-  if (telaAtual == TELA_MENU) return 2;
+  if (telaAtual == TELA_MENU) return QTD_OPCOES_MENU;
   if (telaAtual == TELA_SETORES) return qtdVisiveis;
   return qtdObrasNaTela;
 }
 
 String textoItem(int i) {
-  if (telaAtual == TELA_MENU) return i == 0 ? "Todos os setores" : "Setores próximos";
+  if (telaAtual == TELA_MENU) {
+    if (i == 0) return "Todos os setores";
+    if (i == 1) return "Setores próximos";
+    return "Calibrar bússola";
+  }
   if (telaAtual == TELA_SETORES) {
     int s = visiveis[i];
     String texto = setores[s].nome + " (" + String(qtdObrasDoSetor(setores[s].id)) + ")";   // (N) = obras
@@ -234,6 +238,17 @@ void desenharMapa() {
   tela.drawCircle(mapaX(minhaLng), mapaY(minhaLat), 6, GxEPD_BLACK);
 }
 
+// [Bússola] seta com centro (cx, cy) e meio comprimento r; angulo em graus: 0 = para cima, 90 = direita
+void desenharSeta(int cx, int cy, int r, float angulo) {
+  float s = sinf(radians(angulo)), c = cosf(radians(angulo));
+  int pontaX = cx + r * s,        pontaY = cy - r * c;
+  int raboX = cx - r * s,         raboY = cy + r * c;
+  int baseX = cx + (r - 6) * s,   baseY = cy - (r - 6) * c;   // onde a cabeça da seta começa
+  tela.drawLine(raboX, raboY, baseX, baseY, GxEPD_BLACK);
+  tela.drawLine(raboX + c, raboY + s, baseX + c, baseY + s, GxEPD_BLACK);   // haste com 2 px
+  tela.fillTriangle(pontaX, pontaY, baseX + 4 * c, baseY + 4 * s, baseX - 4 * c, baseY - 4 * s, GxEPD_BLACK);
+}
+
 void telaSetores() {
   if (soProximos && achouProximos) {
     int s = visiveis[setorMarcado];
@@ -243,6 +258,8 @@ void telaSetores() {
     fontes.setFontMode(1);
     fontes.setCursor(14, 18);
     fontes.print(setores[s].nome + "  " + String((int) distanciaAte(s)) + " m");
+    float angulo;
+    if (anguloDaSeta(s, angulo)) desenharSeta(274, 14, 7, angulo);   // [Bússola] para que lado ir
     tela.drawLine(10, 22, 286, 22, GxEPD_BLACK);
     desenharMapa();
     escreverDica(20, "Cima/baixo   Clique: entrar   Esq: menu");
@@ -424,6 +441,57 @@ void telaAlerta() {
   tela.display(true);
 }
 
+// ===== [Bússola] calibração do GY-271 =====
+void desenharBarra(int y, String eixo, int pct) {
+  fontes.setFont( u8g2_font_helvB08_te );
+  fontes.setCursor(20, y + 8);
+  fontes.print(eixo);
+  tela.drawRect(36, y, 200, 10, GxEPD_BLACK);
+  tela.fillRect(36, y, 2 * constrain(pct, 0, 100), 10, GxEPD_BLACK);
+  fontes.setCursor(244, y + 8);
+  fontes.print(String(pct) + "%");
+}
+
+void telaCalibrar() {
+  tela.fillScreen(GxEPD_WHITE);
+  desenharMoldura();
+  fontes.setFont( u8g2_font_helvB08_te );
+  fontes.setFontMode(1);
+  fontes.setCursor(14, 18);
+  fontes.print("Calibrar bússola");
+  tela.drawLine(10, 22, 286, 22, GxEPD_BLACK);
+
+  fontes.setFont( u8g2_font_helvR08_te );
+  if (chipBussola == BUSSOLA_NENHUMA) {
+    fontes.setCursor(20, 50);
+    fontes.print("Bússola não encontrada.");
+    fontes.setCursor(20, 66);
+    fontes.print("Confira o GY-271 no soquete MAG1.");
+    escreverDica(20, "Esq: menu");
+  } else if (estadoCal == CAL_GIRANDO) {
+    fontes.setCursor(20, 36);
+    fontes.print("Gire o navegador devagar em todas as direções,");
+    fontes.setCursor(20, 48);
+    fontes.print("até as três barras encherem.");
+    desenharBarra(56, "X", pctCal[0]);
+    desenharBarra(72, "Y", pctCal[1]);
+    desenharBarra(88, "Z", pctCal[2]);
+    escreverDica(20, "Esq: cancelar");
+  } else if (estadoCal == CAL_PRONTA) {
+    fontes.setFont( u8g2_font_helvB10_te );
+    fontes.setCursor(20, 60);
+    fontes.print("Bússola calibrada!");
+    escreverDica(20, "Clique ou Esq: menu");
+  } else {
+    fontes.setCursor(20, 50);
+    fontes.print("Não deu: faltou girar em alguma direção.");
+    fontes.setCursor(20, 66);
+    fontes.print("Afaste celular, notebook e ímãs.");
+    escreverDica(20, "Clique: tentar de novo   Esq: menu");
+  }
+  tela.display(true);
+}
+
 // qualquer gesto com um alerta aberto só fecha o alerta e volta para a tela de antes
 bool fecharAlerta() {
   if (!alerta) return false;
@@ -442,4 +510,5 @@ void desenharTelaAtual() {
   if (telaAtual == TELA_SETORES) telaSetores();
   if (telaAtual == TELA_OBRAS)   telaObras();
   if (telaAtual == TELA_OBRA)    telaObra();
+  if (telaAtual == TELA_CALIBRAR) telaCalibrar();
 }

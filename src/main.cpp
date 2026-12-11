@@ -8,7 +8,8 @@
 //   localizacao.h  posição pelo WiFi + Google, setores próximos
 //   conexao_mqtt.h conexão com o broker e JSON do site
 //   espnow.h       outros navegadores por perto (alerta "dispositivo perto")
-//   telas.h        desenhos no ePaper
+//   bussola.h      GY-271: para onde o navegador aponta (seta para o setor) e calibração
+//   telas.h       desenhos no ePaper
 //   botoes.h       o que cada botão faz
 //
 // Para compilar, nesta pasta:
@@ -33,6 +34,8 @@
 #include <MQTT.h>
 #include <HTTPClient.h>
 #include <esp_now.h>   // [ESP-NOW] proximidade entre navegadores
+#include <Wire.h>      // [Bússola] I2C do GY-271
+#include <Preferences.h>   // [Bússola] calibração salva na flash
 #include "certificados.h"
 
 #if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
@@ -44,6 +47,7 @@
 #include "localizacao.h"
 #include "conexao_mqtt.h"
 #include "espnow.h"
+#include "bussola.h"
 #include "telas.h"
 #include "botoes.h"
 
@@ -54,6 +58,7 @@ void setup() {
   while (!Serial && millis() < 3000) {}
   Serial.println("Navegador: telas passivas (etapa 2, dados pelo MQTT)");
   prepararJoystick();                        // [PCB] GPIO17 vira o comum (GND) do joystick
+  iniciarBussola();                          // [Bússola] GY-271 no I2C (pinos em bussola.h); sem ele segue sem seta
 
   // [PCB] o SPI padrão do S3 usa o GPIO 13 como MISO, que na placa é o DC da tela:
   // inicia o SPI sem MISO antes, e o tela.init() aproveita esse SPI já iniciado.
@@ -111,6 +116,11 @@ void loop() {
       enviarBeacon();
     }
     verificarVizinhos();
+  }
+
+  // [Bússola] o visitante virou: redesenha a seta (só na tela que tem a seta, sem alerta por cima)
+  if (atualizarBussola() && telaAtual == TELA_SETORES && soProximos && achouProximos && !alerta) {
+    precisaDesenhar = true;
   }
 
   if (precisaDesenhar) {
