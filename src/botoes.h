@@ -32,7 +32,6 @@ void apertouMeio(GFButton& b) {
 
   if (telaAtual == TELA_MENU) {
     soProximos = (opcaoMenu == 1);
-    if (soProximos) atualizarPosicao();
     montarLista(0);
     telaAtual = TELA_SETORES;
     precisaDesenhar = true;

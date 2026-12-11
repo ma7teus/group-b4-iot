@@ -87,6 +87,13 @@ void loop() {
   baixo.process();
   esquerda.process();
 
+  // [Posição] a cada ~2 min: scan em segundo plano, Google, e publica o setor para o site
+  if (acompanharPosicao()) {
+    publicarPosicao();
+    montarLista(idMarcado());   // a lista e o mapa de próximos mudam com a posição
+    if (telaAtual == TELA_SETORES) precisaDesenhar = true;
+  }
+
   // [ESP-NOW] beacon ~6x por segundo + verifica vizinhos por perto
   if (USAR_ESPNOW) {
     static uint32_t ultimoBeacon = 0;

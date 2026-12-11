@@ -154,7 +154,9 @@ void verificarVizinhos() {
     portEXIT_CRITICAL(&vizinhosMux);
 
     Vizinho& v = vizinhos[i];
-    bool vivo = (int32_t)(agora - lastSeen) < (int32_t)TIMEOUT_MS;
+    // durante o scan da posição (e logo depois) o rádio esteve surdo: não conta como "se afastou"
+    uint32_t ouvido = (int32_t)(fimDoScan - lastSeen) > 0 ? fimDoScan : lastSeen;
+    bool vivo = escaneando || (int32_t)(agora - ouvido) < (int32_t)TIMEOUT_MS;
     String macTexto = textoMac(mac);
 
     // detecção de proximidade com histerese

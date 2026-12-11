@@ -8,6 +8,8 @@
 // Testes:
 //   tela/4               {"tela": 1, "nome", "distancia"} (evento perto) ou {"tela": 2, "nome", "minutos"} (encerrando)
 //   museu/posicao-teste  {"lat": .., "lng": ..} troca a posição do Google; mensagem vazia volta ao Google
+// Publica:
+//   museu/{id}/posicao   {"setor": 3} a cada ~2 min (0 = fora de qualquer setor); o site grava em posicoes
 
 // [etapa 2] este navegador em museu/dispositivos, achado pelo MAC
 String meuId = "";
@@ -192,6 +194,7 @@ void recebeuMensagem(String& topico, String& conteudo) {
     } else {
       Serial.println("Sem posição simulada: volta a usar o Google");
     }
+    posicaoAgora = true;        // publica logo a posição nova
     montarLista(idMarcado());   // a lista de próximos muda na hora
     precisaDesenhar = true;
   } else if (topico.startsWith("museu/setores/") && topico.endsWith("/obras")) {
@@ -226,4 +229,12 @@ void conectar() {
   mqtt.subscribe("museu/posicao-teste");
   mqtt.subscribe("museu/setores/+/obras");   // + = qualquer id: obras de todos os setores
   mqtt.subscribe("tela/4");   // alertas
+}
+
+// [Posição] diz ao site em que setor este navegador está; chamado a cada posição nova (~2 min)
+void publicarPosicao() {
+  if (meuId == "" || !mqtt.connected()) return;
+  int setor = setorOndeEstou();
+  mqtt.publish("museu/" + meuId + "/posicao", "{\"setor\": " + String(setor) + "}");
+  Serial.printf("Publiquei a posição: setor %d\n", setor);
 }
