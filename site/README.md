@@ -42,6 +42,7 @@ Segue o plano do Mateus em [`docs/requisitos-tecnicos.md`](../docs/requisitos-te
 | `museu/dispositivos` | site → ESP (retida) | `{"dispositivos": [{"mac": "24:6F:28:A1:00:01", "id": "NAV-01", "nome": "Ana Souza", "grupo": "Família Souza"}]}` | navegador cadastrado ou removido, empréstimo começa ou termina |
 | `museu/{id}/status` | ESP → site | `{"bateria": 87}` | |
 | `museu/{id}/scan` | ESP → site | `{"beacons": [{"id": "fda50693-a4e2-4fb1-afcf-c6eb07647825", "rssi": -61}]}` | |
+| `museu/{id}/posicao` | ESP → site | `{"setor": 3}`: atração onde o navegador está, calculada por ele a cada 2 min (0 = fora de todas). O site grava em `museu.posicoes` e atualiza o último contato | |
 
 - `lat`/`lng` saem da posição na planta (`x_pct`, `y_pct`) convertida pelos cantos de `museu.planta`; ficam `null` enquanto o setor não tem posição. Obra sem posição própria usa a do setor.
 - “Obras perto de mim” fica todo no ESP: ele pega a própria posição pelo WiFi, assina as obras dos setores dentro do raio e ordena pela distância. A geolocalização erra uns 13 m, então a lista separa salas e alas, não obras vizinhas.
