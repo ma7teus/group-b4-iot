@@ -39,6 +39,7 @@ Projeto da disciplina ENG4051. Um navegador de bolso (ESP32-S3 com tela ePaper e
 | [`site/`](site/) | Site Flask de recepção e cadastros, com PostgreSQL e MQTT ([README](site/README.md)) |
 | [`site/grafana/`](site/grafana/) | Dashboards do Grafana ([README](site/grafana/README.md)) |
 | [`hardware/pcb/`](hardware/pcb/) | Projeto da PCB no EasyEDA |
+| [`hardware/caixa/`](hardware/caixa/) | Caixa impressa em 3D: STL da base e da tampa, e STEP para editar |
 | [`docs/`](docs/) | Desenho do MVP: [experiência do usuário](docs/ux.md) e [requisitos técnicos](docs/requisitos-tecnicos.md) |
 | [`tests/`](tests/) | Testes feitos durante o projeto: telas do ePaper via MQTT, totem e cliente BLE, geolocalização e aviso por localização |
 
@@ -51,7 +52,7 @@ Projeto da disciplina ENG4051. Um navegador de bolso (ESP32-S3 com tela ePaper e
 | Joystick | 5 direções | Cima/baixo escolhem, meio entra, esquerda volta |
 | Bússola | GY-271 (QMC5883L, QMC5883P ou HMC5883L) | Seta apontando para a atração |
 
-- **Caixa (Onshape):** [projeto 3D da caixa](https://cad.onshape.com/documents/b345e9836c0a5009fa4175de/w/5dd99f8f5915b0378efcd82f/e/9d49b2db17cb156f6c854bc5)
+- **Caixa (Onshape):** [projeto 3D da caixa](https://cad.onshape.com/documents/b345e9836c0a5009fa4175de/w/5dd99f8f5915b0378efcd82f/e/9d49b2db17cb156f6c854bc5). Cópia exportada em [`hardware/caixa/`](hardware/caixa/): `Base.stl` e `Tampa.stl` (em milímetros, para imprimir) e `Caixa.step` (as duas peças, para abrir em outro CAD).
 - **PCB (EasyEDA):** [`hardware/pcb/PCB_PCB_Proj-Final_2026-12-10.json`](hardware/pcb/PCB_PCB_Proj-Final_2026-12-10.json). Para abrir, no EasyEDA Standard: *File → Open → EasyEDA Source*.
 
 ### Pinagem
