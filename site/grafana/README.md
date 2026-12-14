@@ -22,7 +22,7 @@ Os dois já estão importados no Grafana Cloud do grupo (`merrylilac3011.grafana
 
 ## Como cada painel funciona
 
-- **Planta do museu** (Geomap): atrações de `public.atracoes`, com o círculo maior onde há mais navegadores emprestados agora; obras de `public.obra`; azul = última posição do ESP pelo WiFi (`public.device_locations`). A posição vem das porcentagens da planta convertidas pelos cantos de `museu.planta`. Para mover o museu no mapa, mude a `planta`; para mover uma atração, mude a `coordenada_x`/`coordenada_y` dela.
+- **Planta do museu** (Geomap): atrações de `public.atracoes`, com o círculo maior onde há mais navegadores emprestados agora; obras de `public.obra`. A posição vem das porcentagens da planta convertidas pelos cantos de `museu.planta`. Para mover o museu no mapa, mude a `planta`; para mover uma atração, mude a `coordenada_x`/`coordenada_y` dela.
 - **Navegadores**: situação, com quem está, atração atual, bateria e tempo sem contato (vermelho a partir de 3 min).
 - **Navegadores na atração por hora do dia**: tabela colorida como um heatmap. Cada célula é quantos navegadores ficaram na atração ao mesmo tempo, em média, naquela hora.
 - **Tempo médio em cada atração**: duração média de uma passagem pela atração. A passagem termina quando o navegador muda de atração ou some por mais de 10 min.

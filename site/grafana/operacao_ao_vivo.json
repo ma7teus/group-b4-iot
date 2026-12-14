@@ -52,7 +52,7 @@
       "id": 1,
       "type": "geomap",
       "title": "Planta do museu",
-      "description": "Verde: atrações oficiais (public.atracoes); o tamanho é o número de navegadores emprestados lá agora. Laranja: obras (public.obra) que têm posição na planta. Azul: última posição do ESP pelo WiFi.",
+      "description": "Verde: atrações oficiais (public.atracoes); o tamanho é o número de navegadores emprestados lá agora. Laranja: obras (public.obra) que têm posição na planta.",
       "gridPos": {
         "h": 15,
         "w": 24,
@@ -85,17 +85,6 @@
           "format": "table",
           "rawQuery": true,
           "rawSql": "-- Obras oficiais (public.obra) com posição na planta; cada uma pertence a uma atração\nSELECT o.titulo AS obra,\n       o.atracao,\n       museu.planta_lat(o.coordenada_y::numeric) AS latitude,\n       museu.planta_lon(o.coordenada_x::numeric) AS longitude\nFROM public.obra o\nWHERE o.coordenada_x IS NOT NULL AND o.coordenada_y IS NOT NULL\nORDER BY o.atracao, o.titulo"
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "${DS_PROJETO_B}"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "-- Última localização de cada ESP pela API de geolocalização do WiFi\nSELECT DISTINCT ON (esp_id)\n       esp_id, latitude, longitude, accuracy AS precisao_m, ts AS medido_em\nFROM public.device_locations\nORDER BY esp_id, ts DESC"
         }
       ],
       "fieldConfig": {
@@ -222,60 +211,6 @@
                 "text": {
                   "fixed": "",
                   "mode": "fixed"
-                },
-                "textConfig": {
-                  "fontSize": 12,
-                  "offsetX": 0,
-                  "offsetY": -20,
-                  "textAlign": "center",
-                  "textBaseline": "middle"
-                }
-              }
-            }
-          },
-          {
-            "type": "markers",
-            "name": "Ponto do WiFi",
-            "tooltip": true,
-            "location": {
-              "mode": "coords",
-              "latitude": "latitude",
-              "longitude": "longitude"
-            },
-            "filterData": {
-              "id": "byRefId",
-              "options": "C"
-            },
-            "config": {
-              "showLegend": false,
-              "style": {
-                "color": {
-                  "fixed": "blue"
-                },
-                "opacity": 0.7,
-                "rotation": {
-                  "fixed": 0,
-                  "max": 360,
-                  "min": -360,
-                  "mode": "mod"
-                },
-                "size": {
-                  "fixed": 7,
-                  "min": 2,
-                  "max": 15
-                },
-                "symbol": {
-                  "fixed": "img/icons/marker/circle.svg",
-                  "mode": "fixed"
-                },
-                "symbolAlign": {
-                  "horizontal": "center",
-                  "vertical": "center"
-                },
-                "text": {
-                  "field": "esp_id",
-                  "fixed": "",
-                  "mode": "field"
                 },
                 "textConfig": {
                   "fontSize": 12,
