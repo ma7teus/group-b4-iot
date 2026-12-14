@@ -4,7 +4,7 @@ Dois dashboards que leem o schema `museu` do banco da aula (`projeto_b`).
 
 | Arquivo | Dashboard | Painéis |
 |---|---|---|
-| `operacao_ao_vivo.json` | Operação ao vivo (últimas 6 h, atualiza a cada 10 s) | Planta do museu, Bateria, Navegadores |
+| `operacao_ao_vivo.json` | Operação ao vivo (últimas 6 h, atualiza a cada 10 s) | Planta do museu, Navegadores |
 | `analise_visitacao.json` | Análise da visitação (últimos 7 dias) | Navegadores na atração por hora do dia, Tempo médio em cada atração |
 | `posicoes_ficticias.sql` | — | Gera 7 dias de posições de teste para NAV-01, 02, 03 e 05 |
 
@@ -23,7 +23,6 @@ Os dois já estão importados no Grafana Cloud do grupo (`merrylilac3011.grafana
 ## Como cada painel funciona
 
 - **Planta do museu** (Geomap): atrações de `public.atracoes`, com o círculo maior onde há mais navegadores emprestados agora; obras de `public.obra`; azul = última posição do ESP pelo WiFi (`public.device_locations`). A posição vem das porcentagens da planta convertidas pelos cantos de `museu.planta`. Para mover o museu no mapa, mude a `planta`; para mover uma atração, mude a `coordenada_x`/`coordenada_y` dela.
-- **Bateria**: valor atual de cada navegador ativo, com as faixas do site (vermelho abaixo de 30%, verde a partir de 75%).
 - **Navegadores**: situação, com quem está, atração atual, bateria e tempo sem contato (vermelho a partir de 3 min).
 - **Navegadores na atração por hora do dia**: tabela colorida como um heatmap. Cada célula é quantos navegadores ficaram na atração ao mesmo tempo, em média, naquela hora.
 - **Tempo médio em cada atração**: duração média de uma passagem pela atração. A passagem termina quando o navegador muda de atração ou some por mais de 10 min.

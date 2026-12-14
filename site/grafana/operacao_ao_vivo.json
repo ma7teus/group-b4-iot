@@ -54,8 +54,8 @@
       "title": "Planta do museu",
       "description": "Verde: atrações oficiais (public.atracoes); o tamanho é o número de navegadores emprestados lá agora. Laranja: obras (public.obra) que têm posição na planta. Azul: última posição do ESP pelo WiFi.",
       "gridPos": {
-        "h": 13,
-        "w": 14,
+        "h": 15,
+        "w": 24,
         "x": 0,
         "y": 0
       },
@@ -294,89 +294,9 @@
         "view": {
           "allLayers": true,
           "id": "coords",
-          "lat": -22.9801,
-          "lon": -43.2329,
-          "zoom": 19
-        }
-      }
-    },
-    {
-      "id": 2,
-      "type": "bargauge",
-      "title": "Bateria",
-      "description": "Mesmas faixas do site: abaixo de 30% precisa carregar.",
-      "gridPos": {
-        "h": 13,
-        "w": 10,
-        "x": 14,
-        "y": 0
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "${DS_PROJETO_B}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "${DS_PROJETO_B}"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT id AS navegador, bateria\nFROM museu.dispositivos\nWHERE ativo\nORDER BY id"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 100,
-          "decimals": 0,
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 30
-              },
-              {
-                "color": "green",
-                "value": 75
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "displayMode": "gradient",
-        "orientation": "horizontal",
-        "valueMode": "color",
-        "namePlacement": "left",
-        "showUnfilled": true,
-        "sizing": "auto",
-        "minVizHeight": 16,
-        "minVizWidth": 8,
-        "maxVizHeight": 300,
-        "text": {
-          "titleSize": 18,
-          "valueSize": 24
-        },
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": true
+          "lat": -22.98008,
+          "lon": -43.233,
+          "zoom": 20
         }
       }
     },
@@ -388,7 +308,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 13
+        "y": 15
       },
       "datasource": {
         "type": "grafana-postgresql-datasource",
