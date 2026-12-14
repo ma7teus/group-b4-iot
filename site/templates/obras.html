@@ -3,19 +3,24 @@
 {% block conteudo %}
 <div>
   <h1>Obras</h1>
-  <p class="muted">As obras de cada setor vão, retidas, para <code>museu/setores/{id}/obras</code>. O ESP assina esse tópico quando o visitante entra no setor e mostra uma curiosidade por vez. Cada obra vai com a latitude e a longitude da posição dela na planta (ou da do setor), para o ESP calcular sozinho as obras mais perto do visitante.</p>
+  <p class="muted">As obras vêm de <code>public.obra</code>, a tabela da turma, ligadas à atração pelo nome. As de cada atração vão, retidas, para <code>museu/setores/{id}/obras</code>, com a posição na planta (ou a da atração) para o ESP calcular as mais perto. Aqui só dá para adicionar: a tabela é compartilhada.</p>
 </div>
 
 <section>
   <h2>Nova obra</h2>
   <form method="post" action="{{ url_for('cadastrar_obra') }}">
     <div class="row">
-      <label for="nome">Nome (até 12 letras)<input id="nome" name="nome" required maxlength="12" autocomplete="off" placeholder="Ex.: GabiDeusa"></label>
-      <label for="setor">Setor<select id="setor" name="setor">{% for s in setores %}<option value="{{ s.id }}">{{ s.nome }}</option>{% endfor %}</select></label>
-      <label for="x_pct">X na planta (%)<input id="x_pct" name="x_pct" type="number" min="0" max="100" step="0.01" placeholder="vazio = do setor"></label>
-      <label for="y_pct">Y na planta (%)<input id="y_pct" name="y_pct" type="number" min="0" max="100" step="0.01" placeholder="vazio = do setor"></label>
+      <label for="titulo">Título<input id="titulo" name="titulo" required maxlength="80" autocomplete="off" placeholder="Ex.: Abaporu"></label>
+      <label for="atracao">Atração<select id="atracao" name="atracao">{% for a in atracoes %}<option value="{{ a.id }}">{{ a.nome }}</option>{% endfor %}</select></label>
+      <label for="artista">Artista<input id="artista" name="artista" autocomplete="off"></label>
+      <label for="ano">Ano<input id="ano" name="ano" autocomplete="off"></label>
     </div>
-    <label for="curiosidades">Curiosidades, uma por linha<textarea id="curiosidades" name="curiosidades" rows="4"></textarea></label>
+    <div class="row">
+      <label for="x">X na planta (%)<input id="x" name="x" type="number" min="0" max="100" step="0.01" placeholder="vazio = da atração"></label>
+      <label for="y">Y na planta (%)<input id="y" name="y" type="number" min="0" max="100" step="0.01" placeholder="vazio = da atração"></label>
+    </div>
+    <label for="descricao">Descrição<textarea id="descricao" name="descricao" rows="2"></textarea></label>
+    <label for="curiosidades">Curiosidade<textarea id="curiosidades" name="curiosidades" rows="2"></textarea></label>
     <div class="actions"><button type="submit">Adicionar obra</button></div>
   </form>
 </section>
@@ -23,26 +28,18 @@
 <section>
   <h2>Obras <span class="muted">({{ obras | length }})</span></h2>
   <div class="scroll"><table>
-    <thead><tr><th>Setor</th><th>Nome</th><th>Planta (X, Y)</th><th>Curiosidades</th><th class="r"></th></tr></thead>
+    <thead><tr><th>Atração</th><th>Título</th><th>Artista, ano</th><th>Planta (X, Y)</th><th>Curiosidade</th></tr></thead>
     <tbody>
     {% for o in obras %}
-      <tr><td>{{ o.setor }}</td><td>{{ o.nome }}</td>
-        <td>{% if o.x_pct is not none %}{{ o.x_pct }}%, {{ o.y_pct }}%{% else %}<span class="muted">a do setor</span>{% endif %}</td>
-        <td>{% for c in o.curiosidades %}<div>{{ c }}</div>{% else %}<span class="muted">nenhuma</span>{% endfor %}</td>
-        <td class="r">{% with acao=url_for('remover_obra', obra_id=o.id) %}{% include '_remover.html' %}{% endwith %}</td></tr>
+      <tr><td>{% if o.atracao_existe %}{{ o.atracao }}{% else %}<span class="s-warn" title="Não aparece no navegador">{{ o.atracao or 'sem atração' }}</span>{% endif %}</td>
+        <td>{{ o.titulo }}</td>
+        <td>{{ o.artista or '—' }}{% if o.ano %}, {{ o.ano }}{% endif %}</td>
+        <td>{% if o.coordenada_x is not none %}{{ o.coordenada_x }}%, {{ o.coordenada_y }}%{% else %}<span class="muted">a da atração</span>{% endif %}</td>
+        <td>{{ o.curiosidades or '—' }}</td></tr>
     {% else %}
-      <tr><td colspan="5" class="empty">Nenhuma obra cadastrada.</td></tr>
+      <tr><td colspan="5" class="empty">Nenhuma obra em public.obra.</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
-</section>
-
-<section>
-  <h2>Escolha feita no navegador</h2>
-  {% if escolha %}
-  <p><strong>{{ escolha.obra }}</strong> (posição {{ escolha.indice + 1 }}), recebida às {{ escolha.quando }}.</p>
-  {% else %}
-  <p class="muted">Nenhuma escolha recebida ainda. Com um clique longo (mais de 1 s) numa obra, o ESP envia a escolha em <code>{{ topico_escolha }}</code>. Depois de escolher, recarregue esta página.</p>
-  {% endif %}
 </section>
 {% endblock %}

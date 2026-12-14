@@ -44,30 +44,13 @@ def atualizar_status(dispositivo, bateria):
     )
 
 
-def registrar_posicao(dispositivo, setor):
-    """O navegador diz em que setor está (calculado por ele, pela posição do Google e o raio do setor).
-    setor 0 = fora de qualquer setor: só atualiza o último contato."""
+def registrar_posicao(dispositivo, atracao):
+    """O navegador diz em que atração está (calculada por ele, pela posição do Google e o raio da atração).
+    atracao é o id de public.atracoes; 0 = fora de todas: só atualiza o último contato.
+    Sem chave estrangeira para a tabela da turma, então só grava id que existe."""
     executar("UPDATE dispositivos SET ultimo_contato = now() WHERE id = %s", (dispositivo,))
-    if setor:
-        executar("INSERT INTO posicoes (dispositivo_id, setor_id) VALUES (%s, %s)", (dispositivo, setor))
-
-
-def registrar_scan(dispositivo, leituras):
-    """leituras = [{"id": "fda50693-a4e2-...", "rssi": -60}, ...]
-    "id" é o UUID do beacon (BLE) ou o BSSID do roteador (WiFi).
-    O setor é o do beacon cadastrado com o sinal mais forte."""
-    conhecidos = {
-        linha["identificador"].lower(): linha["setor_id"]
-        for linha in consultar("SELECT identificador, setor_id FROM beacons")
-    }
-    melhor = None
-    for leitura in leituras:
-        identificador = str(leitura.get("id", "")).strip().lower()
-        if identificador in conhecidos and (melhor is None or leitura["rssi"] > melhor["rssi"]):
-            melhor = {"setor_id": conhecidos[identificador], "rssi": leitura["rssi"]}
-    executar("UPDATE dispositivos SET ultimo_contato = now() WHERE id = %s", (dispositivo,))
-    if melhor:
-        executar(
-            "INSERT INTO posicoes (dispositivo_id, setor_id) VALUES (%s, %s)",
-            (dispositivo, melhor["setor_id"]),
-        )
+    if atracao:
+        executar("""
+            INSERT INTO posicoes (dispositivo_id, atracao_id)
+            SELECT %s, id FROM public.atracoes WHERE id = %s
+        """, (dispositivo, atracao))

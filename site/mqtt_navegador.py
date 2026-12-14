@@ -1,7 +1,4 @@
 import json
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
 import certifi
 import paho.mqtt.client
 
@@ -9,11 +6,6 @@ import banco
 import config
 
 mqtt = None
-
-# O ESP publica aqui a obra escolhida na tela 4 (clique longo no botão): {"indice": 0, "obra": "GabiDeusa"}
-TOPICO_ESCOLHA = getattr(config, "MQTT_TOPICO_ESCOLHA", "escolha/4")
-ULTIMA_ESCOLHA = None  # {"obra", "indice", "quando"}; fica só na memória e some ao reiniciar o site
-
 
 # Códigos de retorno do CONNACK (MQTT 3.1.1) que o broker devolve quando recusa a conexão
 MOTIVOS_RECUSA = {1: "versão do protocolo", 2: "client ID recusado", 3: "servidor indisponível",
@@ -27,9 +19,7 @@ def on_connect(cliente, dados_usuario, flags, codigo):
         return
     print("MQTT conectado", flush=True)
     cliente.subscribe("museu/+/status")
-    cliente.subscribe("museu/+/scan")
     cliente.subscribe("museu/+/posicao")
-    cliente.subscribe(TOPICO_ESCOLHA)
     try:  # a cada conexão (e ao iniciar o site), republica o estado do museu
         publicar_tudo()
     except Exception as erro:
@@ -41,26 +31,8 @@ def on_disconnect(cliente, dados_usuario, codigo):
         print(f"MQTT caiu (código {codigo}); o paho tenta reconectar sozinho", flush=True)
 
 
-def receber_escolha(mensagem):
-    """Obra escolhida no ESP: {"indice": 0, "obra": "GabiDeusa"}."""
-    global ULTIMA_ESCOLHA
-    texto = mensagem.payload.decode("UTF-8", errors="replace")
-    try:
-        dados = json.loads(texto)
-        escolha = {"obra": str(dados["obra"]), "indice": int(dados["indice"])}
-    except (ValueError, KeyError, TypeError):
-        print("MQTT escolha inválida em " + mensagem.topic + ": " + texto, flush=True)
-        return
-    escolha["quando"] = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%H:%M:%S")
-    ULTIMA_ESCOLHA = escolha
-    print(f"MQTT recebeu escolha do navegador: {escolha['obra']} (posição {escolha['indice'] + 1})", flush=True)
-
-
 def on_message(cliente, dados_usuario, mensagem):
-    if mensagem.topic == TOPICO_ESCOLHA:
-        receber_escolha(mensagem)
-        return
-    # tópico: museu/NAV-01/status, museu/NAV-01/scan ou museu/NAV-01/posicao
+    # tópico: museu/NAV-01/status ou museu/NAV-01/posicao
     _, dispositivo, tipo = mensagem.topic.split("/")
     texto_recebido = mensagem.payload.decode("UTF-8")
     try:
@@ -71,10 +43,8 @@ def on_message(cliente, dados_usuario, mensagem):
     try:
         if tipo == "status" and "bateria" in dados:
             banco.atualizar_status(dispositivo, dados["bateria"])
-        elif tipo == "posicao":
+        elif tipo == "posicao":  # "setor" no JSON do ESP = id da atração
             banco.registrar_posicao(dispositivo, int(dados.get("setor") or 0))
-        elif tipo == "scan":
-            banco.registrar_scan(dispositivo, dados.get("beacons", []))
     except Exception as erro:
         print("Erro ao gravar " + mensagem.topic + ": " + str(erro))
 
@@ -183,11 +153,6 @@ def publicar_obras(setor_id):
                       "lat": o["lat"], "lng": o["lng"],
                       "curiosidades": [curiosidade] if curiosidade else []})
     publicar(f"museu/setores/{setor_id}/obras", {"obras": obras}, retida=True)
-
-
-def apagar_obras(setor_id):
-    """Setor removido: mensagem vazia e retida apaga a retida do tópico."""
-    publicar(f"museu/setores/{setor_id}/obras", None, retida=True)
 
 
 def publicar_dispositivos():

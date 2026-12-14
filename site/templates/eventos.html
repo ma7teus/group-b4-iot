@@ -11,7 +11,7 @@
   <form method="post" action="{{ url_for('cadastrar_evento') }}">
     <div class="row">
       <label for="titulo">Título<input id="titulo" name="titulo" required autocomplete="off" placeholder="Ex.: Visita guiada"></label>
-      <label for="setor">Setor<select id="setor" name="setor">{% for s in setores %}<option value="{{ s.id }}">{{ s.nome }}</option>{% endfor %}</select></label>
+      <label for="atracao">Atração<select id="atracao" name="atracao">{% for s in atracoes %}<option value="{{ s.id }}">{{ s.nome }}</option>{% endfor %}</select></label>
     </div>
     <div class="row">
       <label for="inicio">Data e hora<input id="inicio" name="inicio" type="datetime-local" required></label>
@@ -36,11 +36,11 @@
 <section>
   <h2>{{ titulo_secao }} <span class="muted">({{ lista | length }})</span></h2>
   <div class="scroll"><table>
-    <thead><tr><th>Quando</th><th>Título</th><th>Setor</th><th>Duração</th><th class="r"></th></tr></thead>
+    <thead><tr><th>Quando</th><th>Título</th><th>Atração</th><th>Duração</th><th class="r"></th></tr></thead>
     <tbody>
     {% for e in lista %}
       <tr><td>{{ e.inicio | data }} {{ e.inicio | hora }}{% if e.acontecendo %} <span class="s-ok">acontecendo</span>{% endif %}</td>
-        <td>{{ e.titulo }}</td><td>{{ e.setor or '—' }}</td><td>{{ e.duracao_min }} min</td>
+        <td>{{ e.titulo }}</td><td>{{ e.atracao or '—' }}</td><td>{{ e.duracao_min }} min</td>
         <td class="r">{% with acao=url_for('remover_evento', evento_id=e.id) %}{% include '_remover.html' %}{% endwith %}</td></tr>
     {% else %}
       <tr><td colspan="5" class="empty">{{ vazio }}</td></tr>
