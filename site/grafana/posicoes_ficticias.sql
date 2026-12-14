@@ -1,8 +1,9 @@
 -- Navegador do Museu · posições FICTÍCIAS para testar os dashboards do Grafana.
 --
 -- Gera uma posição por minuto para NAV-01, NAV-02, NAV-03 e NAV-05 nos últimos 7 dias, das 9h às 17h.
--- Cada visita começa e termina na Entrada e passa por 3 a 5 setores. Há mais visitas às 10-11h e às 14-15h,
--- e às 15h o Auditório atrai mais gente (palestra). Rode depois do schema.sql e do exemplos.sql.
+-- Usa as atrações oficiais (public.atracoes): cada visita começa e termina na Galáxia e passa por 3 a 5
+-- atrações entre Egito, Planetas e Fósseis. Há mais visitas às 10-11h e às 14-15h, e às 15h Fósseis atrai
+-- mais gente (palestra). Rode depois do schema.sql e do exemplos.sql.
 --
 -- ATENÇÃO: antes de gerar, apaga as posições desses 4 navegadores nos últimos 7 dias, inclusive as reais.
 -- Pode rodar de novo: o resultado é sempre o mesmo para o mesmo dia (setseed).
@@ -31,12 +32,13 @@ DECLARE
 BEGIN
   PERFORM setseed(0.42);
 
-  SELECT id INTO hall      FROM museu.setores WHERE nome = 'Entrada';
-  SELECT id INTO galeria   FROM museu.setores WHERE nome = 'Arte Moderna';
-  SELECT id INTO ciencias  FROM museu.setores WHERE nome = 'Ciências';
-  SELECT id INTO auditorio FROM museu.setores WHERE nome = 'Auditório';
+  -- Os nomes das variáveis vêm da primeira versão (setores Entrada, Arte Moderna, Ciências, Auditório)
+  SELECT id INTO hall      FROM public.atracoes WHERE nome = 'Galáxia';
+  SELECT id INTO galeria   FROM public.atracoes WHERE nome = 'Egito';
+  SELECT id INTO ciencias  FROM public.atracoes WHERE nome = 'Planetas';
+  SELECT id INTO auditorio FROM public.atracoes WHERE nome = 'Fosseis';
   IF hall IS NULL OR galeria IS NULL OR ciencias IS NULL OR auditorio IS NULL THEN
-    RAISE EXCEPTION 'Faltam os setores do exemplos.sql (Entrada, Arte Moderna, Ciências, Auditório)';
+    RAISE EXCEPTION 'Faltam atrações em public.atracoes (Galáxia, Egito, Planetas, Fosseis)';
   END IF;
 
   DELETE FROM museu.posicoes
@@ -51,7 +53,7 @@ BEGIN
       limite := least((dia + time '17:00') AT TIME ZONE 'America/Sao_Paulo', now());
 
       WHILE t < limite LOOP
-        -- Planeja a visita: Entrada, 3 a 5 setores sem repetir o anterior, Entrada
+        -- Planeja a visita: Galáxia, 3 a 5 atrações sem repetir a anterior, Galáxia
         hora := extract(hour FROM t AT TIME ZONE 'America/Sao_Paulo');
         plano_setor := ARRAY[hall];
         plano_min   := ARRAY[2 + floor(random() * 3)::int];
@@ -59,7 +61,7 @@ BEGIN
         passos      := 3 + floor(random() * 3)::int;
         FOR i IN 1..passos LOOP
           r := random();
-          IF hora = 15 THEN  -- palestra no Auditório
+          IF hora = 15 THEN  -- palestra em Fósseis
             setor := CASE WHEN r < 0.25 THEN galeria WHEN r < 0.45 THEN ciencias ELSE auditorio END;
           ELSE
             setor := CASE WHEN r < 0.45 THEN galeria WHEN r < 0.80 THEN ciencias ELSE auditorio END;
@@ -85,7 +87,7 @@ BEGIN
         END IF;
 
         FOR i IN 1..array_length(plano_setor, 1) LOOP
-          INSERT INTO museu.posicoes (dispositivo_id, setor_id, registrado_em)
+          INSERT INTO museu.posicoes (dispositivo_id, atracao_id, registrado_em)
           SELECT nav, plano_setor[i], t + m * interval '1 minute'
           FROM generate_series(0, plano_min[i] - 1) m
           WHERE t + m * interval '1 minute' < limite;
@@ -100,7 +102,7 @@ BEGIN
     END LOOP;
   END LOOP;
 
-  -- Como no site: cada scan atualiza o último contato do navegador
+  -- Como no site: cada posição atualiza o último contato do navegador
   UPDATE museu.dispositivos d
   SET ultimo_contato = (SELECT max(p.registrado_em) FROM museu.posicoes p WHERE p.dispositivo_id = d.id)
   WHERE d.id = ANY (navs);

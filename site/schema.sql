@@ -5,46 +5,16 @@
 CREATE SCHEMA IF NOT EXISTS museu;
 SET search_path TO museu;
 
--- Setores do museu (salas, alas ou áreas)
-CREATE TABLE IF NOT EXISTS setores (
-  id     SERIAL PRIMARY KEY,
-  nome   TEXT NOT NULL UNIQUE,
-  ala    TEXT
-);
--- Posição do setor na planta, em porcentagem (0 a 100), no mesmo sistema de
--- public.atracoes (coordenada_x, coordenada_y). Fica vazia até alguém preencher.
--- ADD COLUMN IF NOT EXISTS também atualiza um banco criado antes destas colunas.
-ALTER TABLE setores ADD COLUMN IF NOT EXISTS x_pct NUMERIC(5,2) CHECK (x_pct BETWEEN 0 AND 100);
-ALTER TABLE setores ADD COLUMN IF NOT EXISTS y_pct NUMERIC(5,2) CHECK (y_pct BETWEEN 0 AND 100);
--- Raio em metros: o ESP só lista os setores a essa distância da posição dele (docs/ux.md)
-ALTER TABLE setores ADD COLUMN IF NOT EXISTS raio SMALLINT NOT NULL DEFAULT 30 CHECK (raio > 0);
-
--- Beacons BLE e roteadores WiFi usados para descobrir o setor do visitante
-CREATE TABLE IF NOT EXISTS beacons (
-  id             SERIAL PRIMARY KEY,
-  identificador  TEXT NOT NULL UNIQUE,           -- BLE: UUID do beacon (getProximityUUID)
-                                                 -- WiFi: BSSID do roteador (AA:BB:CC:DD:EE:FF)
-  setor_id  INT NOT NULL REFERENCES setores(id) ON DELETE CASCADE,
-  tipo      TEXT NOT NULL CHECK (tipo IN ('ble', 'wifi')),
-  rssi_1m   SMALLINT                             -- RSSI medido a 1 m
-);
-
--- Obras de cada setor. O ePaper mostra o nome numa linha só (até 12 letras) e uma curiosidade por vez.
-CREATE TABLE IF NOT EXISTS obras (
-  id            SERIAL PRIMARY KEY,
-  setor_id      INT NOT NULL REFERENCES setores(id) ON DELETE CASCADE,
-  nome          TEXT NOT NULL CHECK (char_length(nome) <= 12),
-  curiosidades  TEXT[] NOT NULL DEFAULT '{}'
-);
--- Posição da obra na planta (mesmo sistema dos setores). Vazia = usa a posição do setor.
-ALTER TABLE obras ADD COLUMN IF NOT EXISTS x_pct NUMERIC(5,2) CHECK (x_pct BETWEEN 0 AND 100);
-ALTER TABLE obras ADD COLUMN IF NOT EXISTS y_pct NUMERIC(5,2) CHECK (y_pct BETWEEN 0 AND 100);
+-- Atrações e obras ficam nas tabelas oficiais da turma, public.atracoes e public.obra (o site só lê e
+-- adiciona linhas; a estrutura delas não muda). Aqui, "atracao_id" é sempre o id de public.atracoes,
+-- sem chave estrangeira para não mexer na tabela da turma: o site confere o id antes de gravar.
+-- Banco criado antes de 14/12/2026: rode o migracao_atracoes.sql.
 
 -- Eventos com horário marcado; o fim gera "encerra em 30 minutos"
 CREATE TABLE IF NOT EXISTS eventos (
   id           SERIAL PRIMARY KEY,
   titulo       TEXT NOT NULL,
-  setor_id     INT REFERENCES setores(id) ON DELETE SET NULL,
+  atracao_id   INT,                             -- id de public.atracoes
   inicio       TIMESTAMPTZ NOT NULL,
   duracao_min  SMALLINT NOT NULL DEFAULT 60 CHECK (duracao_min > 0)
 );
@@ -79,11 +49,11 @@ CREATE TABLE IF NOT EXISTS sessoes (
 CREATE UNIQUE INDEX IF NOT EXISTS sessao_ativa_por_dispositivo
   ON sessoes (dispositivo_id) WHERE fim IS NULL;
 
--- Posições recebidas pelo MQTT (museu/{id}/scan); base dos dashboards
+-- Posições recebidas pelo MQTT (museu/{id}/posicao, a cada 2 min); base dos dashboards
 CREATE TABLE IF NOT EXISTS posicoes (
   id              BIGSERIAL PRIMARY KEY,
   dispositivo_id  TEXT NOT NULL REFERENCES dispositivos(id) ON DELETE CASCADE,
-  setor_id        INT REFERENCES setores(id) ON DELETE SET NULL,
+  atracao_id      INT,                           -- id de public.atracoes onde o navegador estava
   registrado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS posicoes_recentes ON posicoes (dispositivo_id, registrado_em DESC);

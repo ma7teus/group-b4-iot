@@ -14,7 +14,6 @@ app.secret_key = config.CHAVE_SECRETA
 
 FUSO = ZoneInfo("America/Sao_Paulo")
 FORMATO_MAC = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
-FORMATO_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 IDIOMAS = {"pt": "Português", "en": "English", "es": "Español"}
 BATERIA_BAIXA = 30
 MAX_NOME = 12  # o ePaper não quebra linha (docs/requisitos-tecnicos.md)
@@ -67,8 +66,8 @@ def voltar(pagina):
     return redirect(url_for(pagina), code=303)
 
 
-def lista_setores():
-    return banco.consultar("SELECT id, nome FROM setores ORDER BY nome")
+def lista_atracoes():
+    return banco.consultar("SELECT id, nome FROM public.atracoes ORDER BY nome")
 
 
 # ---------- painel ----------
@@ -76,15 +75,15 @@ def lista_setores():
 @app.get("/")
 def painel():
     localizacao = banco.consultar("""
-        SELECT v.nome, s.dispositivo_id, st.nome AS setor, p.registrado_em
+        SELECT v.nome, s.dispositivo_id, a.nome AS atracao, p.registrado_em
         FROM sessoes s
         JOIN visitantes v ON v.id = s.visitante_id
         LEFT JOIN LATERAL (
-            SELECT setor_id, registrado_em FROM posicoes
+            SELECT atracao_id, registrado_em FROM posicoes
             WHERE dispositivo_id = s.dispositivo_id
             ORDER BY registrado_em DESC LIMIT 1
         ) p ON TRUE
-        LEFT JOIN setores st ON st.id = p.setor_id
+        LEFT JOIN public.atracoes a ON a.id = p.atracao_id
         WHERE s.fim IS NULL
         ORDER BY v.nome
     """)
@@ -94,8 +93,8 @@ def painel():
           (SELECT count(*) FROM sessoes WHERE fim IS NULL) AS em_visita,
           (SELECT count(*) FROM dispositivos) AS navegadores,
           (SELECT count(*) FROM eventos WHERE inicio + duracao_min * interval '1 minute' >= now()) AS eventos,
-          (SELECT count(*) FROM setores) AS setores,
-          (SELECT count(*) FROM beacons) AS beacons
+          (SELECT count(*) FROM public.atracoes) AS atracoes,
+          (SELECT count(*) FROM public.obra) AS obras
     """)[0]
     return render_template("painel.html", localizacao=localizacao, baterias=baterias, contagem=contagem)
 
@@ -240,34 +239,34 @@ def remover_navegador(identificador):
 @app.get("/eventos")
 def eventos():
     todos = banco.consultar("""
-        SELECT e.id, e.titulo, e.inicio, e.duracao_min, st.nome AS setor,
+        SELECT e.id, e.titulo, e.inicio, e.duracao_min, a.nome AS atracao,
                now() BETWEEN e.inicio AND e.inicio + e.duracao_min * interval '1 minute' AS acontecendo,
                e.inicio + e.duracao_min * interval '1 minute' < now() AS passou
-        FROM eventos e LEFT JOIN setores st ON st.id = e.setor_id
+        FROM eventos e LEFT JOIN public.atracoes a ON a.id = e.atracao_id
         ORDER BY e.inicio
     """)
     proximos = [e for e in todos if not e["passou"]]
     passados = [e for e in reversed(todos) if e["passou"]]
-    return render_template("eventos.html", proximos=proximos, passados=passados, setores=lista_setores())
+    return render_template("eventos.html", proximos=proximos, passados=passados, atracoes=lista_atracoes())
 
 
 @app.post("/eventos")
 def cadastrar_evento():
     titulo = request.form.get("titulo", "").strip()
-    setor = request.form.get("setor")
+    atracao = request.form.get("atracao")
     inicio = request.form.get("inicio")
     duracao = request.form.get("duracao", "60")
     if not titulo:
         flash("Dê um título ao evento.", "err")
-    elif not setor:
-        flash("Cadastre um setor primeiro.", "err")
+    elif not atracao or not banco.consultar("SELECT 1 FROM public.atracoes WHERE id = %s", (atracao,)):
+        flash("Escolha uma atração.", "err")
     elif not inicio:
         flash("Informe data e hora.", "err")
     elif not duracao.isdigit() or int(duracao) <= 0:
         flash("A duração precisa ser maior que zero.", "err")
     else:
-        banco.executar("INSERT INTO eventos (titulo, setor_id, inicio, duracao_min) VALUES (%s, %s, %s, %s)",
-                       (titulo, setor, inicio, int(duracao)))
+        banco.executar("INSERT INTO eventos (titulo, atracao_id, inicio, duracao_min) VALUES (%s, %s, %s, %s)",
+                       (titulo, atracao, inicio, int(duracao)))
         mqtt_navegador.enviar_evento_para_tela(titulo)
         if mqtt_navegador.mqtt is None:
             flash("Evento adicionado. MQTT desligado (MQTT_USUARIO vazio), nada foi enviado ao navegador.", "ok")
@@ -297,130 +296,94 @@ def remover_evento(evento_id):
     return voltar("eventos")
 
 
-# ---------- setores e beacons ----------
+# ---------- atrações e obras (tabelas da turma: public.atracoes e public.obra) ----------
+# O site só lista e adiciona linhas: as tabelas são de toda a turma, então não remove nem muda a estrutura.
 
-@app.get("/setores")
-def setores():
+def numero_ou_none(campo):
+    """Campo de formulário vazio -> None; senão float (ValueError se não for número)."""
+    texto = request.form.get(campo, "").strip().replace(",", ".")
+    return float(texto) if texto else None
+
+
+@app.get("/atracoes")
+def atracoes():
     lista = banco.consultar("""
-        SELECT st.id, st.nome, st.ala, st.x_pct, st.y_pct, st.raio,
-               (SELECT count(*) FROM beacons b WHERE b.setor_id = st.id) AS beacons,
-               (SELECT count(*) FROM eventos e WHERE e.setor_id = st.id)
-             + (SELECT count(*) FROM obras o WHERE o.setor_id = st.id) AS usos
-        FROM setores st ORDER BY st.nome
+        SELECT a.id, a.nome, a.resumo, a.coordenada_x, a.coordenada_y, a.raio,
+               (SELECT count(*) FROM public.obra o WHERE o.atracao = a.nome) AS obras
+        FROM public.atracoes a ORDER BY a.nome
     """)
-    beacons = banco.consultar("""
-        SELECT b.id, b.identificador, b.tipo, b.rssi_1m, st.nome AS setor
-        FROM beacons b JOIN setores st ON st.id = b.setor_id ORDER BY st.nome, b.identificador
-    """)
-    return render_template("setores.html", setores=lista, beacons=beacons)
+    return render_template("atracoes.html", atracoes=lista, raio_padrao=mqtt_navegador.RAIO_PADRAO)
 
 
-@app.post("/setores")
-def cadastrar_setor():
+@app.post("/atracoes")
+def cadastrar_atracao():
     nome = request.form.get("nome", "").strip()
-    ala = request.form.get("ala", "").strip() or None
-    x = request.form.get("x_pct", "").strip() or None
-    y = request.form.get("y_pct", "").strip() or None
-    raio = request.form.get("raio", "30").strip()
+    resumo = request.form.get("resumo", "").strip() or None
+    try:
+        x, y, raio = numero_ou_none("x"), numero_ou_none("y"), numero_ou_none("raio")
+    except ValueError:
+        flash("X, Y e raio precisam ser números.", "err")
+        return voltar("atracoes")
     if not nome or len(nome) > MAX_NOME:
-        flash(f"Dê um nome ao setor, com até {MAX_NOME} letras.", "err")
+        flash(f"Dê um nome à atração, com até {MAX_NOME} letras.", "err")
     elif (x is None) != (y is None):
         flash("Preencha X e Y da planta, ou deixe os dois vazios.", "err")
-    elif not raio.isdigit() or int(raio) <= 0:
+    elif raio is not None and raio <= 0:
         flash("O raio precisa ser maior que zero.", "err")
+    elif banco.consultar("SELECT 1 FROM public.atracoes WHERE lower(nome) = lower(%s)", (nome,)):
+        # public.obra liga a obra à atração pelo nome: dois nomes iguais misturariam as obras
+        flash("Já existe uma atração com esse nome.", "err")
     else:
-        try:
-            banco.executar("INSERT INTO setores (nome, ala, x_pct, y_pct, raio) VALUES (%s, %s, %s, %s, %s)",
-                           (nome, ala, x, y, int(raio)))
-            mqtt_navegador.publicar_setores()
-            flash(f"{nome} adicionado.", "ok")
-        except psycopg2.errors.UniqueViolation:
-            flash("Já existe um setor com esse nome.", "err")
-    return voltar("setores")
+        # public.atracoes.id não tem sequência: usa o próximo número livre
+        linhas = banco.consultar("""
+            INSERT INTO public.atracoes (id, nome, resumo, coordenada_x, coordenada_y, raio)
+            SELECT coalesce(max(id), 0) + 1, %s, %s, %s, %s, %s FROM public.atracoes
+            RETURNING id
+        """, (nome, resumo, x, y, raio))
+        mqtt_navegador.publicar_setores()
+        mqtt_navegador.publicar_obras(linhas[0]["id"])
+        flash(f"{nome} adicionada.", "ok")
+    return voltar("atracoes")
 
-
-@app.post("/setores/<int:setor_id>/remover")
-def remover_setor(setor_id):
-    banco.executar("DELETE FROM setores WHERE id = %s", (setor_id,))
-    # os ESPs recebem as atrações oficiais (public.atracoes), não museu.setores: o id deste setor
-    # não é o de uma atração, então não apaga a retida das obras aqui.
-    mqtt_navegador.publicar_setores()
-    flash("Setor removido.", "ok")
-    return voltar("setores")
-
-
-@app.post("/beacons")
-def cadastrar_beacon():
-    tipo = request.form.get("tipo", "ble")
-    identificador = request.form.get("identificador", "").strip()
-    # UUID em minúsculas, como o getProximityUUID().toString() do ESP32; BSSID em maiúsculas
-    identificador = identificador.lower() if tipo == "ble" else identificador.upper()
-    rssi = request.form.get("rssi", "").strip()
-    setor = request.form.get("setor")
-    if tipo == "ble" and not FORMATO_UUID.match(identificador):
-        flash("UUID no formato fda50693-a4e2-4fb1-afcf-c6eb07647825.", "err")
-    elif tipo == "wifi" and not FORMATO_MAC.match(identificador):
-        flash("BSSID do roteador no formato AA:BB:CC:DD:EE:FF.", "err")
-    elif not setor:
-        flash("Cadastre um setor primeiro.", "err")
-    elif rssi and not re.fullmatch(r"-?\d+", rssi):
-        flash("O RSSI precisa ser um número, como -59.", "err")
-    else:
-        try:
-            banco.executar("INSERT INTO beacons (identificador, setor_id, tipo, rssi_1m) VALUES (%s, %s, %s, %s)",
-                           (identificador, setor, tipo, int(rssi) if rssi else None))
-            flash("Beacon adicionado.", "ok")
-        except psycopg2.errors.UniqueViolation:
-            flash("Esse identificador já está cadastrado.", "err")
-    return voltar("setores")
-
-
-@app.post("/beacons/<int:beacon_id>/remover")
-def remover_beacon(beacon_id):
-    banco.executar("DELETE FROM beacons WHERE id = %s", (beacon_id,))
-    flash("Beacon removido.", "ok")
-    return voltar("setores")
-
-
-# ---------- obras de cada setor ----------
 
 @app.get("/obras")
 def obras():
     lista = banco.consultar("""
-        SELECT o.id, o.nome, o.curiosidades, o.x_pct, o.y_pct, st.nome AS setor
-        FROM obras o JOIN setores st ON st.id = o.setor_id ORDER BY st.nome, o.id
+        SELECT o.id, o.titulo, o.artista, o.ano, o.curiosidades, o.coordenada_x, o.coordenada_y,
+               o.atracao, a.id IS NOT NULL AS atracao_existe
+        FROM public.obra o LEFT JOIN public.atracoes a ON a.nome = o.atracao
+        ORDER BY o.atracao NULLS LAST, o.id
     """)
-    return render_template("obras.html", obras=lista, setores=lista_setores(),
-                           escolha=mqtt_navegador.ULTIMA_ESCOLHA, topico_escolha=mqtt_navegador.TOPICO_ESCOLHA)
+    return render_template("obras.html", obras=lista, atracoes=lista_atracoes())
 
 
 @app.post("/obras")
 def cadastrar_obra():
-    nome = request.form.get("nome", "").strip()
-    setor = request.form.get("setor")
-    curiosidades = [linha.strip() for linha in request.form.get("curiosidades", "").splitlines() if linha.strip()]
-    x = request.form.get("x_pct", "").strip() or None
-    y = request.form.get("y_pct", "").strip() or None
-    if not nome or len(nome) > MAX_NOME:
-        flash(f"Dê um nome à obra, com até {MAX_NOME} letras.", "err")
-    elif not setor:
-        flash("Cadastre um setor primeiro.", "err")
+    titulo = request.form.get("titulo", "").strip()
+    artista = request.form.get("artista", "").strip() or None
+    ano = request.form.get("ano", "").strip() or None
+    descricao = request.form.get("descricao", "").strip() or None
+    curiosidades = request.form.get("curiosidades", "").strip() or None
+    atracao = banco.consultar("SELECT id, nome FROM public.atracoes WHERE id = %s",
+                              (request.form.get("atracao") or 0,))
+    try:
+        x, y = numero_ou_none("x"), numero_ou_none("y")
+    except ValueError:
+        flash("X e Y precisam ser números.", "err")
+        return voltar("obras")
+    if not titulo:
+        flash("Dê um título à obra.", "err")
+    elif not atracao:
+        flash("Escolha uma atração.", "err")
     elif (x is None) != (y is None):
         flash("Preencha X e Y da planta, ou deixe os dois vazios.", "err")
     else:
-        banco.executar("INSERT INTO obras (setor_id, nome, curiosidades, x_pct, y_pct) VALUES (%s, %s, %s, %s, %s)",
-                       (setor, nome, curiosidades, x, y))
-        mqtt_navegador.publicar_obras(int(setor))
-        flash(f"{nome} adicionada.", "ok")
-    return voltar("obras")
-
-
-@app.post("/obras/<int:obra_id>/remover")
-def remover_obra(obra_id):
-    linhas = banco.consultar("DELETE FROM obras WHERE id = %s RETURNING setor_id", (obra_id,))
-    if linhas:
-        mqtt_navegador.publicar_obras(linhas[0]["setor_id"])
-        flash("Obra removida.", "ok")
+        banco.executar("""
+            INSERT INTO public.obra (titulo, artista, ano, descricao, curiosidades, atracao, coordenada_x, coordenada_y)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """, (titulo, artista, ano, descricao, curiosidades, atracao[0]["nome"], x, y))
+        mqtt_navegador.publicar_obras(atracao[0]["id"])
+        flash(f"{titulo} adicionada em {atracao[0]['nome']}.", "ok")
     return voltar("obras")
 
 

@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block titulo %}Atrações{% endblock %}
+{% block conteudo %}
+<div>
+  <h1>Atrações</h1>
+  <p class="muted">As atrações vêm de <code>public.atracoes</code>, a tabela da turma. O site publica a lista, retida, em <code>museu/setores</code>, e o ESP mostra as que estão dentro do raio. Aqui só dá para adicionar: a tabela é compartilhada, então nada é removido nem mudado pelo site.</p>
+</div>
+
+<section>
+  <h2>Nova atração</h2>
+  <form method="post" action="{{ url_for('cadastrar_atracao') }}">
+    <div class="row">
+      <label for="nome">Nome (até 12 letras)<input id="nome" name="nome" required maxlength="12" autocomplete="off" placeholder="Ex.: Oceanos"></label>
+      <label for="x">X na planta (%)<input id="x" name="x" type="number" min="0" max="100" step="0.01"></label>
+      <label for="y">Y na planta (%)<input id="y" name="y" type="number" min="0" max="100" step="0.01"></label>
+      <label for="raio">Raio (m)<input id="raio" name="raio" type="number" min="1" step="0.5" placeholder="vazio = {{ raio_padrao }}"></label>
+    </div>
+    <label for="resumo">Resumo<textarea id="resumo" name="resumo" rows="2"></textarea></label>
+    <div class="actions"><button type="submit">Adicionar atração</button></div>
+  </form>
+</section>
+
+<section>
+  <h2>Atrações <span class="muted">({{ atracoes | length }})</span></h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Id</th><th>Nome</th><th>Planta (X, Y)</th><th>Raio</th><th>Obras</th><th>Resumo</th></tr></thead>
+    <tbody>
+    {% for a in atracoes %}
+      <tr><td class="mono">{{ a.id }}</td><td>{{ a.nome }}</td>
+        <td>{% if a.coordenada_x is not none %}{{ a.coordenada_x }}%, {{ a.coordenada_y }}%{% else %}<span class="s-warn">sem posição</span>{% endif %}</td>
+        <td>{% if a.raio is not none %}{{ a.raio }} m{% else %}<span class="muted">{{ raio_padrao }} m</span>{% endif %}</td>
+        <td class="{{ '' if a.obras else 's-warn' }}">{{ a.obras or 'nenhuma' }}</td>
+        <td>{{ a.resumo or '—' }}</td></tr>
+    {% else %}
+      <tr><td colspan="6" class="empty">Nenhuma atração em public.atracoes.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

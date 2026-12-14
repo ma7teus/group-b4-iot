@@ -10,7 +10,7 @@
 <header id="top">
   <p class="brand">Navegador do Museu · Grupo B4</p>
   <nav aria-label="Páginas">
-    {% for rota, nome in [('painel', 'Início'), ('recepcao', 'Recepção'), ('navegadores', 'Navegadores'), ('eventos', 'Eventos'), ('setores', 'Setores e beacons'), ('obras', 'Obras')] %}
+    {% for rota, nome in [('painel', 'Início'), ('recepcao', 'Recepção'), ('navegadores', 'Navegadores'), ('eventos', 'Eventos'), ('atracoes', 'Atrações'), ('obras', 'Obras')] %}
     <a href="{{ url_for(rota) }}"{% if pagina == rota %} aria-current="page"{% endif %}>{{ nome }}</a>
     {% endfor %}
   </nav>
