@@ -12,15 +12,12 @@
 //   telas.h       desenhos no ePaper
 //   botoes.h       o que cada botão faz
 //
-// Para compilar, nesta pasta:
+// Para compilar (abrir src/src.ino no Arduino IDE; detalhes no README da raiz):
 //   segredos.h     cópia do segredos.exemplo.h com as senhas preenchidas (fora do git)
-//   certificados.h o mesmo dos testes (certificado1 do broker)
+//   certificados.h já está aqui (certificado público do broker)
 //
-// Branch feat/pinagem-pcb: pinos da PCB (EasyEDA PCB_PCB_Proj-Final_2026-12-10), não do protótipo com fios.
-// Tela: CS 8, DC 13, RST 9, BUSY 10, SCK 12, MOSI 11.
-// Joystick deitado com a ordem dos pinos invertida (detalhes em botoes.h): COM no GPIO 17 (nível baixo).
-// Botões: cima (GPIO 16) / baixo (GPIO 5) -> item ou curiosidade anterior / próxima
-// Botão do meio (GPIO 6): escolhe/entra. Esquerda (GPIO 15): volta.
+// Pinos: PLACA_PROTOBOARD (em dados.h) escolhe entre a protoboard com fios e a PCB; tabela no README.
+// Botões: cima/baixo -> item ou curiosidade anterior / próxima; meio escolhe/entra; esquerda volta.
 // Com um alerta aberto, qualquer botão fecha o alerta.
 
 // ===== includes =====
